@@ -23,7 +23,9 @@ priv fn picture(s: State, mut window: ui.Window) -> Vec<u8> needs { MacSys, ui.W
     let (w, h) = (s.shot.px_w.to_u64(), s.shot.px_h.to_u64())
     let pixels = Vec.filled<u8>(w * h * 4, 0)
     let .Some(slot) = ui.ExternalSlot.new(1) else { return [] }
-    if MacSys.pixels(mut pixels) == 0 || !window.upload_external(slot, pixels, w, h, .Bgra8) { return [] }
+    let ready = MacSys.pixels(mut pixels) == 1 && window.upload_external(slot, pixels, w, h, .Bgra8)
+    MacSys.forget(mut pixels)
+    if !ready { return [] }
     let made = png(s, mut window)
     window.clear_external(slot)
     made

@@ -29,7 +29,7 @@ pub fn cut(screen: [u8], screen_w: u64, x: u64, y: u64, w: u64, h: u64) -> image
 
 /// Draws the picture again, without the toolbar and the shade, and reads it back from the GPU. Empty
 /// when that fails.
-pub fn png(s: State, mut window: ui.Window) -> Vec<u8> needs { ui.WindowHost } {
+pub fn png(s: State, mut window: ui.Window) -> Vec<u8> needs { MacSys, ui.WindowHost } {
     let scene = ui.Scene.open<Msg>(256, s.shot.w, s.shot.h)
     defer scene.close()
     scene.prefer(.Instant)
@@ -41,5 +41,9 @@ pub fn png(s: State, mut window: ui.Window) -> Vec<u8> needs { ui.WindowHost } {
     let screen = Vec.filled<u8>(size.w.to_u64() * size.h.to_u64() * 4, 0)
     if window.read_pixels(mut screen) != screen.len() { return [] }
     let (x, y, w, h) = crop_px(s)
-    image.png_encode(cut(screen, size.w.to_u64(), x, y, w, h)) ?? []
+    let area = cut(screen, size.w.to_u64(), x, y, w, h)
+    MacSys.forget(mut screen)
+    let made = image.png_encode(area) ?? []
+    MacSys.forget(mut area.pixels)
+    made
 }

@@ -7,6 +7,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #include <fcntl.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 // Matches Shot in mac.blood. The frame is in points from the bottom left of the main screen.
@@ -227,6 +228,12 @@ void clot_release(void) {
     g_image = NULL;
     g_busy = false;
     prepare_drawing(false);
+}
+
+// Gives the memory of a buffer that nobody reads again back to macOS. Freeing alone keeps large buffers for later.
+void clot_forget(uint8_t *buffer, size_t n) {
+    uintptr_t page = (uintptr_t)getpagesize(), start = ((uintptr_t)buffer + page - 1) & ~(page - 1), end = ((uintptr_t)buffer + n) & ~(page - 1);
+    if (start < end) madvise((void *)start, end - start, MADV_FREE_REUSABLE);
 }
 
 uint32_t clot_copy_png(const uint8_t *png, size_t n) {
