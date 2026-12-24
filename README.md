@@ -44,7 +44,7 @@ macOS ties that permission to the app's signature. `tools/certificate.sh` makes 
 
 ## Speed
 
-`tools/speed.m` presses the hotkey and waits until clot's window is on the screen. In six captures of a 3840 × 2160 screen, the median was about 50 ms and the slowest, the first after clot opened, 106 ms. That is one Mac: Apple M4, macOS 27.0.1, December 2026. The time until the display lights up is a little longer, and isn't measured.
+`tools/speed.m` presses the hotkey and waits until clot's window is on the screen. clot was opened six times and took three captures of a 3840 × 2160 screen each time. The first capture after opening took about 80 ms, but 577 ms once. The next ones took 35 to 62 ms, with a median of 50 ms. That is one Mac: Apple M4, macOS 27.0.1, December 2026. The time until the display lights up is a little longer, and isn't measured.
 
 Most of it is macOS taking the picture (about 20 ms) and converting its colors (about 10 ms).
 
