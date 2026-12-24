@@ -152,9 +152,16 @@ size_t clot_stamp(uint8_t *out, size_t n) {
 @interface ClotTarget : NSObject
 @end
 @implementation ClotTarget
-// The ui package answers macOS's quit request by closing the window, which would stop a logout.
-- (void)takeOverQuit:(NSNotification *)n {
+- (void)launched:(NSNotification *)n {
     (void)n;
+    // macOS loads its text input when an app first takes the keyboard. That is slow, so it doesn't wait for the hotkey.
+    static NSTextView *text;
+    static NSTextInputContext *input;
+    text = [[NSTextView alloc] initWithFrame:NSZeroRect];
+    input = [[NSTextInputContext alloc] initWithClient:text];
+    [input activate];
+    [input deactivate];
+    // The ui package answers macOS's quit request by closing the window, which would stop a logout.
     [NSAppleEventManager.sharedAppleEventManager setEventHandler:self andSelector:@selector(quit) forEventClass:kCoreEventClass andEventID:kAEQuitApplication];
 }
 - (void)quit { exit(0); }
@@ -200,7 +207,7 @@ int32_t clot_start(void) {
         NSLog(@"clot: another app has taken the hotkey");
 
     // Not earlier: AppKit sets its own handler while the app launches.
-    [NSNotificationCenter.defaultCenter addObserver:target selector:@selector(takeOverQuit:) name:NSApplicationDidFinishLaunchingNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:target selector:@selector(launched:) name:NSApplicationDidFinishLaunchingNotification object:nil];
     // The first capture of a process takes 40 ms longer, so it is one nobody waits for.
     if (CGPreflightScreenCaptureAccess())
         [SCScreenshotManager captureImageInRect:CGRectMake(0, 0, 8, 8) completionHandler:^(CGImageRef image, NSError *error) { (void)image, (void)error; }];
