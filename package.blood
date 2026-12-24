@@ -1,0 +1,21 @@
+/// `clot`: screenshots you can draw on, from the macOS menu bar.
+Package {
+    name: "clot"
+    version: "0.1.0"
+    entry: "clot.main"
+    toolchain: "0.0.21"
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "image", source: .Blood }
+    ]
+    ffi: Ffi {
+        symbols: ["clot_*"]
+        macos: Link {
+            c_sources: ["mac/clot.m"]
+            // The bundle asks for macOS 15.2, which Blood compiles nothing for by itself.
+            c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra", "-Werror", "-Wno-unguarded-availability-new"]
+            frameworks: ["AppKit", "Carbon", "ScreenCaptureKit"]
+        }
+    }
+}

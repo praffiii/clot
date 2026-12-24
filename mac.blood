@@ -1,0 +1,32 @@
+/// What clot asks of macOS. `mac/clot.m` does the work.
+namespace clot
+
+/// A frozen screen: where it is, in points from the bottom left of the main one, the pointer from its own top
+/// left, and its size in pixels.
+@repr(C) @derive(abi.C, Copy)
+pub struct Shot { x: f32 = 0.0, y: f32 = 0.0, w: f32 = 0.0, h: f32 = 0.0, at_x: f32 = 0.0, at_y: f32 = 0.0, px_w: u32 = 0, px_h: u32 = 0 }
+
+priv const MAX_WINDOWS: u64 = 256
+
+pub extern service MacSys {
+    /// Puts the item in the menu bar and takes the hotkey. Returns the descriptor that is readable
+    /// once a capture is ready.
+    fn start() -> i32 = "clot_start"
+    /// Returns 1 and fills `shot` when a new capture is ready.
+    fn take(mut shot: Shot) -> u32 = "clot_take"
+    /// Fills `out` with the capture as BGRA8 in sRGB. Works once for each capture.
+    fn pixels(mut out: [u8]) -> u32 = "clot_pixels"
+    /// Four numbers for each window: left, top, width and height, front to back.
+    fn windows(mut out: [f32]) -> u64 = "clot_windows"
+    /// Lets the hotkey work again.
+    fn release() = "clot_release"
+    fn copy_png(png: [u8]) -> u32 = "clot_copy_png"
+    fn reveal(path: [u8]) = "clot_reveal"
+    fn stamp(mut out: [u8]) -> u64 = "clot_stamp"
+}
+
+pub fn window_rects() -> Vec<ui.Rect> needs { MacSys } {
+    let raw = Vec.filled<f32>(MAX_WINDOWS * 4, 0.0)
+    let n = MacSys.windows(mut raw)
+    [ui.Rect.new(raw[i * 4], raw[i * 4 + 1], raw[i * 4 + 2], raw[i * 4 + 3]) for i in 0..n]
+}
