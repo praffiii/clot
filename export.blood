@@ -1,0 +1,45 @@
+/// Turns the frozen screen and its shapes into a PNG.
+namespace clot
+
+/// The crop in whole pixels: left, top, width and height.
+pub fn crop_px(s: State) -> (u64, u64, u64, u64) {
+    let kx = s.shot.px_w.to_f32() / s.shot.w
+    let ky = s.shot.px_h.to_f32() / s.shot.h
+    let x = std.num.min((s.crop.x * kx).round().to_u64(), s.shot.px_w.to_u64() - 1)
+    let y = std.num.min((s.crop.y * ky).round().to_u64(), s.shot.px_h.to_u64() - 1)
+    let right = std.num.clamp(((s.crop.x + s.crop.w) * kx).round().to_u64(), x + 1, s.shot.px_w.to_u64())
+    let bottom = std.num.clamp(((s.crop.y + s.crop.h) * ky).round().to_u64(), y + 1, s.shot.px_h.to_u64())
+    (x, y, right - x, bottom - y)
+}
+
+/// The crop of a whole screen of BGRA8, as an opaque RGBA8 image.
+pub fn cut(screen: [u8], screen_w: u64, x: u64, y: u64, w: u64, h: u64) -> image.Image {
+    let pixels = Vec.filled<u8>(w * h * 4, 255)
+    for row in 0..h {
+        let from = ((y + row) * screen_w + x) * 4
+        let to = row * w * 4
+        for i in 0..w {
+            pixels[to + i * 4] = screen[from + i * 4 + 2]
+            pixels[to + i * 4 + 1] = screen[from + i * 4 + 1]
+            pixels[to + i * 4 + 2] = screen[from + i * 4]
+        }
+    }
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move pixels }
+}
+
+/// Draws the picture again, without the toolbar and the shade, and reads it back from the GPU. Empty
+/// when that fails.
+pub fn png(s: State, mut window: ui.Window) -> Vec<u8> needs { ui.WindowHost } {
+    let scene = ui.Scene.open<Msg>(256, s.shot.w, s.shot.h)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let kind = scene.step_host_with(s, mut window, |s: State, mut v: ui.View<Msg>| { draw_picture(s, mut v) })
+    let _ = window.present_offscreen(mut scene, kind, false)
+    let size = window.pixel_size()
+    // Another size would be another crop.
+    if size.w != s.shot.px_w || size.h != s.shot.px_h { return [] }
+    let screen = Vec.filled<u8>(size.w.to_u64() * size.h.to_u64() * 4, 0)
+    if window.read_pixels(mut screen) != screen.len() { return [] }
+    let (x, y, w, h) = crop_px(s)
+    image.png_encode(cut(screen, size.w.to_u64(), x, y, w, h)) ?? []
+}
