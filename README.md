@@ -1,10 +1,8 @@
-<img src="mac/icon.svg" width="128" alt="clot's logo: a red drop between four white corners">
-
 # clot
 
-A fast screenshot app for macOS that you can draw on, written in [Blood](https://github.com/anomalyco/blood).
+![clot's logo and name next to a recording of clot: drawing a box, text, an arrow, a filled box over the card number and two step numbers on an order page](docs/hero.gif)
 
-![Picking an area of an order page, then drawing a box, text, an arrow, a filled box over the card number and two step numbers on it](docs/demo.gif)
+A fast screenshot app for macOS that you can draw on, written in [Blood](https://github.com/anomalyco/blood).
 
 - **Fast.** The screen freezes about 40 ms after the hotkey, on a 4K screen.
 - **Draw right there.** No second window. Shapes stay editable until you finish.
