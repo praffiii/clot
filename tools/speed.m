@@ -31,7 +31,11 @@ int main(int argc, char **argv) {
     @autoreleasepool {
         int runs = argc > 1 ? atoi(argv[1]) : 10;
         NSMutableArray<NSNumber *> *times = [NSMutableArray array];
-        shown(); // This tool's own first connection to the window server isn't clot's time.
+        // This tool's own first call and first event are slow, which isn't clot's time. The event moves the pointer nowhere.
+        shown();
+        CGEventRef here = CGEventCreate(NULL);
+        CGEventPost(kCGHIDEventTap, CGEventCreateMouseEvent(NULL, kCGEventMouseMoved, CGEventGetLocation(here), kCGMouseButtonLeft));
+        usleep(100000);
         for (int i = 0; i < runs; i++) {
             double t = now();
             press(kVK_ANSI_2, kCGEventFlagMaskCommand | kCGEventFlagMaskShift);
