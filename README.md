@@ -40,7 +40,7 @@ open build/clot.app
 
 Press ⌘⇧2, allow **Screen Recording** when macOS asks, and open clot again.
 
-macOS ties that permission to the app's signature. `tools/certificate.sh` makes a free certificate in your login keychain, so that the permission survives the next build. Without it, macOS asks again after each build.
+macOS ties that permission to the app's signature. `tools/certificate.sh` makes a free certificate in your login keychain, so that the permission survives the next build. Without it, macOS asks again after each build. Each build asks for your password to use the certificate. Choose **Allow**, not **Always Allow**: any program that can sign as clot can also record your screen.
 
 ## Speed
 
