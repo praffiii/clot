@@ -1,4 +1,4 @@
-/// How the frozen screen looks while the person picks an area and draws on it.
+/// What is drawn over the frozen screen while the person picks an area and draws on it.
 namespace clot
 
 priv const BAR_H: f32 = 48.0
@@ -23,11 +23,10 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     v.stack("screen", ui.Box { h: .Fill }) { mut v =>
         if s.stage is .Closed { return }
         keys(s, mut v)
-        draw_picture(s, mut v)
+        // The frozen screen is in a window of its own, below this one.
+        draw_shapes(mut v, s.shapes, s.size(), s.typing)
         let editing = s.stage is .Editing
-        let area = if editing { s.crop } else { s.picked() }
-        shade(s, mut v, area)
-        border(s, mut v, area, editing)
+        border(s, mut v, s.area(), editing)
         v.spacer("catch", .Fill, .Fill)
         v.on_input { move e =>
             match e.kind {
@@ -57,23 +56,6 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.Backspace, ui.Mods {}, .Delete)
     v.key(.Delete, ui.Mods {}, .Delete)
     for t in TOOLS { v.key(.Char { ch: t.key() }, ui.Mods {}, .Use { tool: t }) }
-}
-
-/// Darkens everything but `r`.
-priv fn shade(s: State, mut v: ui.View<Msg>, r: ui.Rect) {
-    let dark = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 0.45)) })
-    let right = r.x + r.w
-    let bottom = r.y + r.h
-    let sides: [ui.Rect; 4] = [
-        ui.Rect.new(0.0, 0.0, s.shot.w, r.y)
-        ui.Rect.new(0.0, bottom, s.shot.w, s.shot.h - bottom)
-        ui.Rect.new(0.0, r.y, r.x, r.h)
-        ui.Rect.new(right, r.y, s.shot.w - right, r.h)
-    ]
-    for i in 0..4 {
-        if sides[i].w <= 0.0 || sides[i].h <= 0.0 { continue }
-        place(mut v, "shade$i", sides[i]) { mut v => v.rect("dark", ui.Box { w: .Fill, h: .Fill, style: dark }) }
-    }
 }
 
 priv fn border(s: State, mut v: ui.View<Msg>, r: ui.Rect, editing: bool) {

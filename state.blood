@@ -92,7 +92,8 @@ pub fn State.open(mut s: State, shot: Shot, move windows: Vec<ui.Rect>) {
     s = State { wake_fd: s.wake_fd, tool: s.tool, ink: s.ink, shot, windows: move windows, pointer: pt(shot.at_x, shot.at_y), stage: .Picking { from: .None } }
 }
 
-pub fn State.close(mut s: State) { s = State { wake_fd: s.wake_fd, tool: s.tool, ink: s.ink, shot: s.shot } }
+/// Without a capture the hidden window is tiny, which frees the memory it drew in.
+pub fn State.close(mut s: State) { s = State { wake_fd: s.wake_fd, tool: s.tool, ink: s.ink } }
 
 /// The window under the pointer, or the whole screen.
 pub fn State.target(s: State) -> ui.Rect {
@@ -104,6 +105,9 @@ pub fn State.target(s: State) -> ui.Rect {
 pub fn State.picked(s: State) -> ui.Rect {
     if s.stage is .Picking { from: .Some(from) } && from.dist(s.pointer) >= 4.0 { between(from, s.pointer) } else { s.target() }
 }
+
+/// The area that stays light.
+pub fn State.area(s: State) -> ui.Rect { if s.stage is .Editing { s.crop } else { s.picked() } }
 
 priv fn State.now(s: State) -> Moment { Moment { crop: s.crop, shapes: s.shapes.clone() } }
 

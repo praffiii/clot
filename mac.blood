@@ -1,4 +1,4 @@
-/// What clot asks of macOS. `mac/clot.m` does the work.
+/// What clot asks of macOS. `mac/clot.m` does the work, and shows the frozen screen itself.
 namespace clot
 
 /// A frozen screen: where it is, in points from the bottom left of the main one, the pointer from its own top
@@ -14,11 +14,13 @@ pub extern service MacSys {
     fn start() -> i32 = "clot_start"
     /// Returns 1 and fills `shot` when a new capture is ready.
     fn take(mut shot: Shot) -> u32 = "clot_take"
-    /// Fills `out` with the capture as BGRA8 in sRGB. Works once for each capture.
+    /// Fills `out` with the capture as BGRA8 in sRGB.
     fn pixels(mut out: [u8]) -> u32 = "clot_pixels"
     /// Four numbers for each window: left, top, width and height, front to back.
     fn windows(mut out: [f32]) -> u64 = "clot_windows"
-    /// Lets the hotkey work again.
+    /// Darkens the frozen screen except for this area.
+    fn light(x: f32, y: f32, w: f32, h: f32) = "clot_light"
+    /// Drops the capture and lets the hotkey work again.
     fn release() = "clot_release"
     fn copy_png(png: [u8]) -> u32 = "clot_copy_png"
     fn reveal(path: [u8]) = "clot_reveal"

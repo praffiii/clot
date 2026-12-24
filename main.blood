@@ -18,15 +18,15 @@ priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     sh.fd(s.wake_fd, .Wake)
 }
 
-/// Shows a new capture in the window, which is still hidden.
-priv fn show(mut s: State, mut window: ui.Window) needs { MacSys, ui.WindowHost } {
-    let shot = Shot {}
-    if MacSys.take(mut shot) == 0 { return }
-    let (w, h) = (shot.px_w.to_u64(), shot.px_h.to_u64())
+/// The PNG. Only now is the capture converted and copied, so that it doesn't slow down the hotkey.
+priv fn picture(s: State, mut window: ui.Window) -> Vec<u8> needs { MacSys, ui.WindowHost } {
+    let (w, h) = (s.shot.px_w.to_u64(), s.shot.px_h.to_u64())
     let pixels = Vec.filled<u8>(w * h * 4, 0)
-    let ok = MacSys.pixels(mut pixels) == 1
-        && ui.ExternalSlot.new(1) is .Some(slot) && window.upload_external(slot, pixels, w, h, .Bgra8)
-    if ok { s.open(shot, window_rects()) } else { MacSys.release() }
+    let .Some(slot) = ui.ExternalSlot.new(1) else { return [] }
+    if MacSys.pixels(mut pixels) == 0 || !window.upload_external(slot, pixels, w, h, .Bgra8) { return [] }
+    let made = png(s, mut window)
+    window.clear_external(slot)
+    made
 }
 
 /// Saves the picture in Pictures/clot and returns its path.
@@ -49,7 +49,7 @@ priv fn save(png: Vec<u8>) -> str needs { MacSys, std.sys.Fs, std.sys.Env } fail
 
 /// Hands the picture over. Returns what went wrong, or empty.
 priv fn hand_over(s: State, how: Finish, mut window: ui.Window) -> str needs { MacSys, ui.WindowHost, std.sys.Fs, std.sys.Env } {
-    let made = png(s, mut window)
+    let made = picture(s, mut window)
     if made.is_empty() { return "Couldn't make the picture" }
     if how is .Copy { return if MacSys.copy_png(made) == 1 { "" } else { "Couldn't copy it" } }
     let path = try { save(made)? } catch { std.sys.IoError { .. } => return "Couldn't save in Pictures" }
@@ -76,7 +76,8 @@ priv fn run(mut s: State) needs { MacSys, ui.WindowHost, std.sys.Fs, std.sys.Env
         if !raised { let _ = r.with_window(SCREEN) { mut window => raised = window.set_window_level(.ScreenSaver) } }
         if s.woken {
             s.woken = false
-            let _ = r.with_window(SCREEN) { mut window => show(mut s, mut window) }
+            let shot = Shot {}
+            if MacSys.take(mut shot) == 1 { s.open(shot, window_rects()) }
             r.invalidate(SCREEN)
         }
         if s.finish is .Some(how) {
@@ -86,10 +87,10 @@ priv fn run(mut s: State) needs { MacSys, ui.WindowHost, std.sys.Fs, std.sys.Env
             r.invalidate(SCREEN)
         }
         let open = !(s.stage is .Closed)
-        if was_open && !open {
-            if ui.ExternalSlot.new(1) is .Some(slot) { let _ = r.with_window(SCREEN) { mut window => window.clear_external(slot) } }
-            MacSys.release()
-        }
+        if open {
+            let a = s.area()
+            MacSys.light(a.x, a.y, a.w, a.h)
+        } else if was_open { MacSys.release() }
         was_open = open
     }
 }
