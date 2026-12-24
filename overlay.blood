@@ -2,7 +2,7 @@
 namespace clot
 
 priv const BAR_H: f32 = 48.0
-priv const BAR_W: f32 = 692.0
+priv const BAR_W: f32 = 716.0
 priv const BUTTON: f32 = 34.0
 
 /// The slot of the window that holds the capture.
@@ -160,8 +160,8 @@ priv fn toolbar(s: State, mut v: ui.View<Msg>) {
             v.space()
             icon_button(mut v, "close", "Cancel", "xmark", false, .Escape)
             icon_button(mut v, "save", "Save", "square.and.arrow.down", false, .Done { how: .Save })
-            text_button(mut v, "path", "Path", false, .Done { how: .Path })
-            text_button(mut v, "copy", "Copy", true, .Done { how: .Copy })
+            text_button(mut v, "path", "Copy path", 80.0, false, .Done { how: .Path })
+            text_button(mut v, "copy", "Copy", 56.0, true, .Done { how: .Copy })
         }
     }
 }
@@ -180,13 +180,13 @@ priv fn icon_button(mut v: ui.View<Msg>, key: str, label: str, symbol: str, on: 
     }
 }
 
-priv fn text_button(mut v: ui.View<Msg>, key: str, label: str, main: bool, move msg: Msg) {
+priv fn text_button(mut v: ui.View<Msg>, key: str, label: str, w: f32, main: bool, move msg: Msg) {
     let rest = if main { ui.Color.from_rgb(0xe5383b, 1.0) } else { white(0.1) }
     let st = v.style(ui.Style {
         font: ui.Font.aligned(13.0, ui.FACE_SEMIBOLD, .Center), color: .Some(white(1.0)), radius: 8.0
         bg: .Some(rest), hover_bg: .Some(ui.Color.over_srgb(rest, white(1.0), 0.15))
     })
-    v.button_box(key, label, .Fixed { pt: 56.0 }, .Fixed { pt: BUTTON }, st, move msg)
+    v.button_box(key, label, .Fixed { pt: w }, .Fixed { pt: BUTTON }, st, move msg)
 }
 
 priv const INK_NAMES: [str; 6] = ["Red", "Yellow", "Green", "Blue", "White", "Black"]
