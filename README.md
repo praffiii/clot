@@ -62,23 +62,13 @@ The total is wrong, fix it: /Users/you/Pictures/clot/clot-20261224-165042.png
 
 ## Speed
 
-![Bar charts of speed, size and memory for clot and BetterShot. The text below has the same numbers.](docs/speed.png)
+![Three numbers for clot: 43 ms to a frozen screen, 15 MB of memory after opening and 2.2 MB on disk.](docs/speed.png)
 
-| | clot | BetterShot |
-|---|--:|--:|
-| From the hotkey to a frozen screen | 43 ms | 79 ms |
-| From the hotkey to a dark screen that stays live | – | 31 ms |
-| Size on disk | 2.2 MB | 53 MB |
-| Memory after opening | 14 MB | 26 MB |
-| Memory after seven cancelled captures | 25 MB | 29 MB |
-
-[BetterShot](https://github.com/KartikLabhshetwar/better-shot) does much more than clot. It keeps the screen live while you pick an area, unless you turn on freezing in its settings. clot always freezes it.
-
-- **What is measured** is the time until the display shows a darker screen, 18 times for each. One app ran at a time, and they took turns. The first capture after opening an app is left out, since it is slower: clot's took 30 to 125 ms.
+- **Speed** is the median time from the hotkey until the display shows the frozen screen, over 18 captures. The first capture after opening clot can be slower: it took 30 to 125 ms.
 - **clot's own part** is less than 1 ms. The rest is macOS, which takes the picture, and the display. A busy Mac makes that slower.
-- **Memory** is clot's most against BetterShot's least, while both wait in the menu bar. After copying pictures, clot settles at up to 35 MB. BetterShot wasn't measured after saving a picture. While you draw on a 4K screen, clot takes 110 to 210 MB.
+- **Memory** is 15 MB after opening clot, and up to 35 MB once you have copied pictures. While you draw on a 4K screen, it is 110 to 210 MB.
 
-The numbers are from one Mac: Apple M4, 16 GB, macOS 27.0.1, a 3840 × 2160 screen at 144 Hz, clot 0.2.1, BetterShot 0.5.9, December 2026. `tools/speed.m` measures the time for any app with a hotkey.
+The numbers are from one Mac: Apple M4, 16 GB, macOS 27.0.1, a 3840 × 2160 screen at 144 Hz, clot 0.2.1, December 2026. `tools/speed.m` measures the time.
 
 ## How it works
 
@@ -95,7 +85,7 @@ flowchart TD
 
 - **The screen is captured before you pick**, so a menu or a tooltip stays in the picture while you choose.
 - **What you see is what you get.** One function draws the shapes, for the screen and for the picture.
-- **Blood does almost everything.** A small Objective-C file asks macOS for what Blood can't: the menu bar item, the hotkey, the capture, the frozen screen and the clipboard's picture.
+- **Blood does most of the work.** An Objective-C file asks macOS for what Blood can't: the menu bar item, the hotkey, the capture, the frozen screen and the clipboard's picture.
 
 ## What clot doesn't do
 
