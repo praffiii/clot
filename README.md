@@ -82,8 +82,7 @@ The numbers are from one Mac: Apple M4, 16 GB, macOS 27.0.1, a 3840 × 2160 scre
 flowchart TD
     key([⌘⇧2]) --> capture[macOS captures the screen]
     capture --> frozen[clot shows the capture<br>over the whole screen]
-    frozen --> draw[You pick an area and draw.<br>Shapes are kept as a list]
-    draw -- undo, move, recolor --> draw
+    frozen --> draw[You pick an area and draw.<br>Shapes stay a list, so they can be moved and undone]
     draw --> render[The same code draws capture and shapes again,<br>without the toolbar]
     render --> png[The area becomes a PNG]
     png --> clipboard([Clipboard])
