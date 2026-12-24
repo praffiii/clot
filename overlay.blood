@@ -1,0 +1,210 @@
+/// How the frozen screen looks while the person picks an area and draws on it.
+namespace clot
+
+priv const BAR_H: f32 = 48.0
+priv const BAR_W: f32 = 692.0
+priv const BUTTON: f32 = 34.0
+
+/// The slot of the window that holds the capture.
+pub fn shot_image() -> ui.ImageId {
+    let .Some(slot) = ui.ExternalSlot.new(1) else { return ui.ImageId.none() }
+    ui.ImageId.external(slot)
+}
+
+/// The capture with the shapes on it, which is all the saved picture shows.
+pub fn draw_picture<M>(s: State, mut v: ui.View<M>) {
+    v.stack("picture", ui.Box { h: .Fill }) { mut v =>
+        v.image("shot", s.size(), shot_image())
+        draw_shapes(mut v, s.shapes, s.size(), s.typing)
+    }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    v.stack("screen", ui.Box { h: .Fill }) { mut v =>
+        if s.stage is .Closed { return }
+        keys(s, mut v)
+        draw_picture(s, mut v)
+        let editing = s.stage is .Editing
+        let area = if editing { s.crop } else { s.picked() }
+        shade(s, mut v, area)
+        border(s, mut v, area, editing)
+        v.spacer("catch", .Fill, .Fill)
+        v.on_input { move e =>
+            match e.kind {
+                .Down { button: .Left, .. } => .Send(.Down { at: pt(e.x, e.y) })
+                .Move => if editing && s.press is .None { .Pass } else { .Send(.Move { at: pt(e.x, e.y) }) }
+                .Up { button: .Left } | .Cancel => .Send(.Up)
+                _ => .Pass
+            }
+        }
+        if s.typing is .Some(i) { typing_field(s, mut v, i) }
+        if editing && s.press is .None { toolbar(s, mut v) }
+        if s.stage is .Picking { from: .None } { hint(s, mut v, "Drag an area or click a window. Esc cancels.") }
+        if !s.problem.is_empty() { hint(s, mut v, s.problem) }
+    }
+}
+
+priv fn keys(s: State, mut v: ui.View<Msg>) {
+    v.key(.Escape, ui.Mods {}, .Escape)
+    v.key(.Enter, ui.Mods {}, .Enter)
+    v.key(.Enter, ui.Mods { cmd: true }, .Done { how: .Path })
+    v.key(.Char { ch: 's' }, ui.Mods { cmd: true }, .Done { how: .Save })
+    // The text field needs the rest for itself.
+    if s.typing.is_some() { return }
+    v.key(.Char { ch: 'c' }, ui.Mods { cmd: true }, .Done { how: .Copy })
+    v.key(.Char { ch: 'z' }, ui.Mods { cmd: true }, .Undo)
+    v.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }, .Redo)
+    v.key(.Backspace, ui.Mods {}, .Delete)
+    v.key(.Delete, ui.Mods {}, .Delete)
+    for t in TOOLS { v.key(.Char { ch: t.key() }, ui.Mods {}, .Use { tool: t }) }
+}
+
+/// Darkens everything but `r`.
+priv fn shade(s: State, mut v: ui.View<Msg>, r: ui.Rect) {
+    let dark = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 0.45)) })
+    let right = r.x + r.w
+    let bottom = r.y + r.h
+    let sides: [ui.Rect; 4] = [
+        ui.Rect.new(0.0, 0.0, s.shot.w, r.y)
+        ui.Rect.new(0.0, bottom, s.shot.w, s.shot.h - bottom)
+        ui.Rect.new(0.0, r.y, r.x, r.h)
+        ui.Rect.new(right, r.y, s.shot.w - right, r.h)
+    ]
+    for i in 0..4 {
+        if sides[i].w <= 0.0 || sides[i].h <= 0.0 { continue }
+        place(mut v, "shade$i", sides[i]) { mut v => v.rect("dark", ui.Box { w: .Fill, h: .Fill, style: dark }) }
+    }
+}
+
+priv fn border(s: State, mut v: ui.View<Msg>, r: ui.Rect, editing: bool) {
+    let white = ui.canvas.StrokeStyle { width: 1.5, ink: ui.Color.from_rgb(0xffffff, 1.0) }
+    let grip = ui.canvas.StrokeStyle { width: 8.0, caps: ui.CAP_ROUND, ..white }
+    let around: Option<ui.Rect> = if s.selected is .Some(i) { .Some(grown(s.shapes[i].bounds(), 6.0)) } else { .None }
+    v.canvas_static("border", s.size()) { mut c =>
+        outline(mut c, r, white)
+        if around is .Some(a) { outline(mut c, a, ui.canvas.StrokeStyle { dash_period: 8.0, dash_duty: 0.5, ..white }) }
+        if editing {
+            for i in 0..9u64 {
+                if i == 4 { continue }
+                let at = pt(r.x + r.w * (i % 3).to_f32() / 2.0, r.y + r.h * (i / 3).to_f32() / 2.0)
+                c.line(at, at.translate(0.1, 0.0), grip)
+            }
+        }
+    }
+}
+
+priv fn outline(mut c: ui.canvas.Ctx, r: ui.Rect, line: ui.canvas.StrokeStyle) {
+    let right = r.x + r.w
+    let bottom = r.y + r.h
+    c.line(pt(r.x, r.y), pt(right, r.y), line)
+    c.line(pt(right, r.y), pt(right, bottom), line)
+    c.line(pt(right, bottom), pt(r.x, bottom), line)
+    c.line(pt(r.x, bottom), pt(r.x, r.y), line)
+}
+
+pub fn typing_id() -> ui.Id { ui.key("screen").child("type").child("box").child("field") }
+
+priv fn typing_field(s: State, mut v: ui.View<Msg>, i: u64) {
+    let .Text { at, text } = s.shapes[i].mark else { return }
+    let ink = ui.Color.from_rgb(s.shapes[i].ink, 1.0)
+    let width = std.num.max(s.shot.w - at.x, 40.0)
+    let st = v.style(ui.Style { font: text_font(), color: .Some(ink), caret_ink: .Some(ink), bg: .Some(ui.Color.clear()), pad: ui.Insets.all(0.0) })
+    place(mut v, "type", ui.Rect.new(at.x, at.y, width, TEXT_H)) { mut v =>
+        v.field("field", "Text", text, ui.FieldSpec { h: .Fixed { pt: TEXT_H }, style: st }) { move t => .Type { text: move t } }
+    }
+}
+
+pub const TOOLS: [Tool; 7] = [.Select, .Pen, .Arrow, .Frame, .Text, .Step, .Cover]
+
+pub fn Tool.key(t: Tool) -> u32 {
+    match t { .Select => 'v', .Pen => 'p', .Arrow => 'a', .Frame => 'b', .Text => 't', .Step => 'n', .Cover => 'h' }
+}
+
+/// Its SF Symbol, and what a screen reader says.
+priv fn Tool.face(t: Tool) -> (str, str) {
+    match t {
+        .Select => ("cursorarrow", "Select")
+        .Pen => ("pencil.tip", "Pen")
+        .Arrow => ("arrow.up.right", "Arrow")
+        .Frame => ("rectangle", "Box")
+        .Text => ("textformat", "Text")
+        .Step => ("1.circle", "Step number")
+        .Cover => ("rectangle.fill", "Hide")
+    }
+}
+
+/// Below the crop, else above it, else inside its bottom edge.
+pub fn bar_rect(s: State) -> ui.Rect {
+    let c = s.crop
+    let below = c.y + c.h + 14.0
+    let above = c.y - BAR_H - 14.0
+    let y = if below + BAR_H <= s.shot.h { below } else if above >= 0.0 { above } else { s.shot.h - BAR_H - 14.0 }
+    let x = std.num.clamp(c.x + (c.w - BAR_W) / 2.0, 8.0, std.num.max(s.shot.w - BAR_W - 8.0, 8.0))
+    ui.Rect.new(x, y, BAR_W, BAR_H)
+}
+
+priv fn white(alpha: f32) -> ui.Color { ui.Color.from_rgb(0xffffff, alpha) }
+
+priv fn toolbar(s: State, mut v: ui.View<Msg>) {
+    let panel = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x1c1c1e, 1.0)), radius: 14.0, pad: ui.Insets.xy(8.0, 7.0), color: .Some(white(1.0)) })
+    place(mut v, "bar", bar_rect(s)) { mut v =>
+        v.row("tools", ui.Box { w: .Fill, h: .Fill, gap: 4.0, align: .Center, style: panel }) { mut v =>
+            for i in 0..TOOLS.len() {
+                let (symbol, label) = TOOLS[i].face()
+                icon_button(mut v, "tool$i", label, symbol, s.tool == TOOLS[i], .Use { tool: TOOLS[i] })
+            }
+            v.spacer("gap1", .Fixed { pt: 6.0 }, .Fill)
+            for i in 0..INKS.len() { swatch(mut v, i, s.ink == INKS[i]) }
+            v.spacer("gap2", .Fixed { pt: 6.0 }, .Fill)
+            icon_button(mut v, "undo", "Undo", "arrow.uturn.backward", false, .Undo)
+            v.space()
+            icon_button(mut v, "close", "Cancel", "xmark", false, .Escape)
+            icon_button(mut v, "save", "Save", "square.and.arrow.down", false, .Done { how: .Save })
+            text_button(mut v, "path", "Path", false, .Done { how: .Path })
+            text_button(mut v, "copy", "Copy", true, .Done { how: .Copy })
+        }
+    }
+}
+
+priv fn icon_button(mut v: ui.View<Msg>, key: str, label: str, symbol: str, on: bool, move msg: Msg) {
+    v.stack(key, ui.Box { w: .Fixed { pt: BUTTON }, h: .Fixed { pt: BUTTON } }) { mut v =>
+        let st = v.style(ui.Style {
+            font: ui.Font.sized(0.0, 0), radius: 8.0
+            bg: .Some(white(if on { 0.18 } else { 0.0 })), hover_bg: .Some(white(0.1)), pressed_bg: .Some(white(0.22))
+        })
+        v.button_box("action", label, .Fill, .Fill, st, move msg)
+        v.col("icon", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.decorative()
+            v.system_symbol("symbol", symbol, BUTTON, 15.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: white(1.0) })
+        }
+    }
+}
+
+priv fn text_button(mut v: ui.View<Msg>, key: str, label: str, main: bool, move msg: Msg) {
+    let rest = if main { ui.Color.from_rgb(0xe5383b, 1.0) } else { white(0.1) }
+    let st = v.style(ui.Style {
+        font: ui.Font.aligned(13.0, ui.FACE_SEMIBOLD, .Center), color: .Some(white(1.0)), radius: 8.0
+        bg: .Some(rest), hover_bg: .Some(ui.Color.over_srgb(rest, white(1.0), 0.15))
+    })
+    v.button_box(key, label, .Fixed { pt: 56.0 }, .Fixed { pt: BUTTON }, st, move msg)
+}
+
+priv const INK_NAMES: [str; 6] = ["Red", "Yellow", "Green", "Blue", "White", "Black"]
+
+priv fn swatch(mut v: ui.View<Msg>, i: u64, on: bool) {
+    let st = v.style(ui.Style {
+        font: ui.Font.sized(0.0, 0), corners: .Circle, bg: .Some(ui.Color.from_rgb(INKS[i], 1.0))
+        border_w: if on { 3.0 } else { 1.0 }, border: .Some(if on { ui.Color.from_rgb(0xa0a0a8, 1.0) } else { white(0.25) })
+    })
+    v.button_box("ink$i", INK_NAMES[i], .Fixed { pt: 22.0 }, .Fixed { pt: 22.0 }, st, .Ink { ink: INKS[i] })
+}
+
+priv fn hint(s: State, mut v: ui.View<Msg>, words: str) {
+    let st = v.style(ui.Style {
+        font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Center), color: .Some(white(1.0))
+        bg: .Some(ui.Color.from_rgb(0x1c1c1e, 1.0)), corners: .Capsule, text_trim: .Cap
+    })
+    place(mut v, "hint", ui.Rect.new((s.shot.w - 330.0) / 2.0, s.shot.h - 90.0, 330.0, 34.0)) { mut v =>
+        v.text_box("words", words, .Fill, .Fill, st)
+    }
+}
