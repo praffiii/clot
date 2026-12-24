@@ -6,7 +6,7 @@ A fast screenshot app for macOS that you can draw on, written in [Blood](https:/
 
 ![Picking an area of an order page, then drawing a box, text, an arrow, a filled box over the card number and two step numbers on it](docs/demo.gif)
 
-- **Fast.** The screen freezes about 65 ms after the hotkey, on a 4K screen.
+- **Fast.** The screen freezes about 40 ms after the hotkey, on a 4K screen.
 - **Draw right there.** No second window. Shapes stay editable until you finish.
 - **Hide for real.** The filled box replaces what is under it. clot has no blur, since blurred and pixelated text can be recovered.
 - **Made for coding agents.** One key saves the picture and copies its path, ready to paste in a terminal.
@@ -62,28 +62,29 @@ The total is wrong, fix it: /Users/you/Pictures/clot/clot-20261224-165042.png
 
 ## Speed
 
-![A bar of the 73 ms from the hotkey to the frozen screen. The text below has the same numbers.](docs/speed.png)
+![Bar charts of speed, size and memory for clot and BetterShot. The text below has the same numbers.](docs/speed.png)
 
-| Step | Who | Time |
-|---|---|--:|
-| The hotkey arrives | macOS | 12 ms |
-| The screen is captured | macOS | 21 ms |
-| Its colors are converted and it goes to the GPU | clot | 14 ms |
-| The window is sized and opened | clot | 9 ms |
-| The overlay is drawn and shows up | clot and macOS | 17 ms |
+| | clot | BetterShot |
+|---|--:|--:|
+| From the hotkey to a frozen screen | 40 ms | 83 ms |
+| From the hotkey to a dark screen that stays live | – | 38 ms |
+| Size on disk | 2.2 MB | 53 MB |
+| Memory in the menu bar, after use | 52 MB | 30 MB |
 
-- **Later captures** are a little faster: 40 in a row took 39 to 72 ms, with a median of 65 ms.
-- **Sometimes macOS is slow.** In 2 of the 20 launches for this chart, macOS itself took much longer, and the whole capture 156 and 345 ms.
-- **Memory** is 73 MB after opening, about 170 MB after the first capture and about 220 MB while a 4K screen is frozen.
+[BetterShot](https://github.com/KartikLabhshetwar/better-shot) does much more than clot. It keeps the screen live while you pick an area, unless you turn on freezing in its settings. clot always freezes it.
 
-The numbers are from one Mac: Apple M4, 16 GB, macOS 27.0.1, a 3840 × 2160 screen, December 2026. `tools/speed.m` measures the time until clot's window is on the screen. The display lights up a little later, which isn't measured.
+- **What is measured** is the time until the display shows a darker screen, 16 to 18 times for each. One app ran at a time, and they took turns. The first capture after opening an app is left out: clot's took 48 to 70 ms.
+- **clot's own part** is less than 1 ms. The rest is macOS, which takes the picture, and the display. A busy Mac makes that slower.
+- **Memory** is 23 MB after opening clot, and about 165 MB while you draw on a 4K screen. The table has clot's most, after copying pictures, against BetterShot's least, after only opening and closing it.
+
+The numbers are from one Mac: Apple M4, 16 GB, macOS 27.0.1, a 3840 × 2160 screen at 144 Hz, clot 0.2.0, BetterShot 0.5.9, December 2026. `tools/speed.m` measures the time for any app with a hotkey.
 
 ## How it works
 
 ```mermaid
 flowchart TD
     key([⌘⇧2]) --> capture[macOS captures the screen]
-    capture --> frozen[clot shows the capture<br>over the whole screen]
+    capture --> frozen[macOS shows its own picture<br>over the whole screen]
     frozen --> draw[You pick an area and draw.<br>Shapes stay a list, so they can be moved and undone]
     draw --> render[The same code draws capture and shapes again,<br>without the toolbar]
     render --> png[The area becomes a PNG]
@@ -93,7 +94,7 @@ flowchart TD
 
 - **The screen is captured before you pick**, so a menu or a tooltip stays in the picture while you choose.
 - **What you see is what you get.** One function draws the shapes, for the screen and for the picture.
-- **Blood does almost everything.** A small Objective-C file asks macOS for what Blood can't: the menu bar item, the hotkey, the capture and the clipboard's picture.
+- **Blood does almost everything.** A small Objective-C file asks macOS for what Blood can't: the menu bar item, the hotkey, the capture, the frozen screen and the clipboard's picture.
 
 ## What clot doesn't do
 
@@ -122,10 +123,10 @@ If you used the downloaded clot before, its signature is another one. Run `tccut
 | `main.blood` | the window and the main loop |
 | `state.blood` | what every key and click does |
 | `shapes.blood` | the shapes, and how they are drawn on the screen and in the picture |
-| `overlay.blood` | the frozen screen, the area and the toolbar |
+| `overlay.blood` | the area and the toolbar, over the frozen screen |
 | `export.blood` | the PNG |
-| `mac.blood`, `mac/clot.m` | the menu bar item, the hotkey, the capture and the clipboard |
-| `tools/speed.m` | measures the time from the hotkey to the frozen screen |
+| `mac.blood`, `mac/clot.m` | the menu bar item, the hotkey, the capture, the frozen screen and the clipboard |
+| `tools/speed.m` | measures the time from the hotkey to a dark screen |
 
 Run `blood check` and `blood test` after a change.
 
