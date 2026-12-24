@@ -39,6 +39,7 @@ if security find-identity -p codesigning | grep -q '"clot"'; then identity=clot;
     identity=-
     echo "No certificate, so macOS asks for Screen Recording again after each build. tools/certificate.sh makes one."
 fi
-codesign --force --sign "$identity" "$app"
+# The hardened runtime keeps other programs from loading code into clot and using its Screen Recording permission.
+codesign --force --options runtime --sign "$identity" "$app"
 ditto -c -k --keepParent "$app" build/clot.zip
 echo "$app"
