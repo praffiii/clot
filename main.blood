@@ -4,18 +4,18 @@ namespace clot
 priv const SCREEN: ui.app.Main = ui.app.MAIN
 
 priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
-    let open = !(s.stage is .Closed)
-    let known = s.shot.w > 0.0
-    sh.window_with(SCREEN, "clot", ui.app.WindowSpec {
-        kind: .FloatingPanel {
-            size: if known { ui.app.Size { w: s.shot.w, h: s.shot.h } } else { ui.app.Size { w: 64.0, h: 64.0 } }
-            origin: if known { .Some(ui.app.Point { x: s.shot.x, y: s.shot.y }) } else { .None }
-            close: .Ask
-            visible: open
-        }
-    })
+    // Only during a capture, since even a hidden window keeps the memory it draws with.
+    if !(s.stage is .Closed) {
+        sh.window_with(SCREEN, "clot", ui.app.WindowSpec {
+            kind: .FloatingPanel {
+                size: ui.app.Size { w: s.shot.w, h: s.shot.h }
+                origin: .Some(ui.app.Point { x: s.shot.x, y: s.shot.y })
+                close: .Ask
+                visible: s.ready
+            }
+        })
+    }
     sh.on_close(.Escape)
-    sh.fd(s.wake_fd, .Wake)
 }
 
 /// The PNG. Only now is the capture converted and copied, so that it doesn't slow down the hotkey.
@@ -63,7 +63,6 @@ priv fn run(mut s: State) needs { MacSys, ui.WindowHost, std.sys.Fs, std.sys.Env
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
     r.set_quit_policy(.Explicit)
-    let raised = false
     let was_open = false
     while r.next(
         mut s, shell,
@@ -74,13 +73,17 @@ priv fn run(mut s: State) needs { MacSys, ui.WindowHost, std.sys.Fs, std.sys.Env
             if s.typing.is_some() && s.typing != typed { cmds.focus(typing_id()) }
         },
     ) {
-        // Over the menu bar and the Dock, which are part of the picture.
-        if !raised { let _ = r.with_window(SCREEN) { mut window => raised = window.set_window_level(.ScreenSaver) } }
-        if s.woken {
-            s.woken = false
-            let shot = Shot {}
-            if MacSys.take(mut shot) == 1 { s.open(shot, window_rects()) }
+        if !(s.stage is .Closed) && !s.ready {
+            // Over the menu bar and the Dock, which are part of the picture.
+            let _ = r.with_window(SCREEN) { mut window => s.ready = window.set_window_level(.ScreenSaver) }
+            MacSys.clear_window()
             r.invalidate(SCREEN)
+            r.wake_now()
+        }
+        let shot = Shot {}
+        if MacSys.take(mut shot) == 1 {
+            s.open(shot, window_rects())
+            r.wake_now()
         }
         if s.finish is .Some(how) {
             s.finish = .None
@@ -99,9 +102,8 @@ priv fn run(mut s: State) needs { MacSys, ui.WindowHost, std.sys.Fs, std.sys.Env
 
 pub fn main() -> u8 {
     provide { MacSys, ui.WindowHost, std.sys.SystemFs, std.sys.SystemEnv } {
-        let wake_fd = MacSys.start()
-        if wake_fd < 0 { return 1 }
-        run(mut State { wake_fd })
+        MacSys.start()
+        run(mut State {})
         0
     }
 }

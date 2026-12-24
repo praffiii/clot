@@ -37,7 +37,6 @@ pub enum Press {
 
 @derive(Eq)
 pub enum Msg {
-    Wake
     Down { at: ui.canvas.Pt }
     Move { at: ui.canvas.Pt }
     Up
@@ -62,10 +61,9 @@ priv const EDGE: f32 = 7.0
 priv const MIN_CROP: f32 = 10.0
 
 pub struct State {
-    wake_fd: i32 = -1
-    /// macOS has something new. The main loop picks it up.
-    woken: bool = false
     shot: Shot = Shot {}
+    /// The window is made hidden, and shows once it is see-through.
+    ready: bool = false
     windows: Vec<ui.Rect> = []
     stage: Stage = .Closed
     pointer: ui.canvas.Pt = ui.canvas.Pt { x: 0.0, y: 0.0 }
@@ -89,11 +87,11 @@ pub fn State.size(s: State) -> ui.Size { ui.Size { w: s.shot.w, h: s.shot.h } }
 
 /// Starts over with a new capture. The tool and color stay as they were.
 pub fn State.open(mut s: State, shot: Shot, move windows: Vec<ui.Rect>) {
-    s = State { wake_fd: s.wake_fd, tool: s.tool, ink: s.ink, shot, windows: move windows, pointer: pt(shot.at_x, shot.at_y), stage: .Picking { from: .None } }
+    s = State { tool: s.tool, ink: s.ink, shot, windows: move windows, pointer: pt(shot.at_x, shot.at_y), stage: .Picking { from: .None } }
 }
 
-/// Without a capture the hidden window is tiny, which frees the memory it drew in.
-pub fn State.close(mut s: State) { s = State { wake_fd: s.wake_fd, tool: s.tool, ink: s.ink } }
+/// Forgets the capture. The tool and color stay as they were.
+pub fn State.close(mut s: State) { s = State { tool: s.tool, ink: s.ink } }
 
 /// The window under the pointer, or the whole screen.
 pub fn State.target(s: State) -> ui.Rect {
@@ -220,7 +218,6 @@ priv fn State.up(mut s: State) {
 
 pub fn State.update(mut s: State, move msg: Msg) {
     match move msg {
-        .Wake => s.woken = true
         .Down { at } => s.down(at)
         .Move { at } => s.moved(at)
         .Up => s.up()

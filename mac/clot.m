@@ -3,10 +3,8 @@
 // Everything here runs on the main thread, except the capture's completion, which hops back to it.
 #import <Carbon/Carbon.h>
 #import <Cocoa/Cocoa.h>
-#import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
-#include <fcntl.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -19,7 +17,6 @@ typedef struct {
 
 enum { MAX_WINDOWS = 256, STRIPS = 8, LEVEL = NSScreenSaverWindowLevel };
 
-static int g_pipe[2] = { -1, -1 };
 static NSStatusItem *g_item;
 static NSObject *g_target;
 static CGColorSpaceRef g_srgb;
@@ -78,13 +75,15 @@ static void make_frozen(void) {
 
 // Darkens the frozen screen except for this area, in points from the top left.
 void clot_light(float x, float y, float w, float h) {
-    CGFloat all_w = g_shot.w, all_h = g_shot.h, bottom = all_h - y - h;
-    CGRect sides[4] = { { { 0, bottom + h }, { all_w, y } }, { { 0, 0 }, { all_w, bottom } },
-                        { { 0, bottom }, { x, h } }, { { x + w, bottom }, { all_w - x - w, h } } };
-    [CATransaction begin];
-    CATransaction.disableActions = YES;
-    for (int i = 0; i < 4; i++) g_shades[i].frame = sides[i];
-    [CATransaction commit];
+    @autoreleasepool {
+        CGFloat all_w = g_shot.w, all_h = g_shot.h, bottom = all_h - y - h;
+        CGRect sides[4] = { { { 0, bottom + h }, { all_w, y } }, { { 0, 0 }, { all_w, bottom } },
+                            { { 0, bottom }, { x, h } }, { { x + w, bottom }, { all_w - x - w, h } } };
+        [CATransaction begin];
+        CATransaction.disableActions = YES;
+        for (int i = 0; i < 4; i++) g_shades[i].frame = sides[i];
+        [CATransaction commit];
+    }
 }
 
 // Lights the window under the pointer, or the whole screen, as State.target does.
@@ -107,38 +106,16 @@ static void show_picture(CGImageRef image) {
     [CATransaction commit];
 }
 
-// Replaces the last drawing, which is as large as the screen. macOS keeps what a window shows after it closes, and only
-// takes a new picture while the window is open.
-static void empty(CAMetalLayer *layer) {
-    layer.drawableSize = CGSizeMake(1, 1); // Blood sets it again when the window changes size,
-    layer.presentsWithTransaction = NO;    // and this for every frame.
-    id<CAMetalDrawable> drawable = [layer nextDrawable];
-    if (!drawable) return;
-    MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
-    pass.colorAttachments[0].texture = drawable.texture;
-    pass.colorAttachments[0].loadAction = MTLLoadActionClear;
-    pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
-    id<MTLCommandBuffer> work = [[layer.device newCommandQueue] commandBuffer];
-    [[work renderCommandEncoderWithDescriptor:pass] endEncoding];
-    dispatch_semaphore_t shown = dispatch_semaphore_create(0);
-    [drawable addPresentedHandler:^(id<MTLDrawable> d) { (void)d; dispatch_semaphore_signal(shown); }];
-    [work presentDrawable:drawable];
-    [work commit];
-    [CATransaction flush];
-    dispatch_semaphore_wait(shown, dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC)); // Usually one refresh.
-}
-
-// Blood's window is made for its own background: it has a dark view that would hide the frozen screen, and a shadow
-// that would follow every shape.
-static void prepare_drawing(bool open) {
-    for (NSWindow *window in NSApp.windows) {
-        for (NSView *view in window == g_frozen ? @[] : window.contentView.subviews) {
-            if (![view.layer isKindOfClass:CAMetalLayer.class]) { view.hidden = YES; continue; }
-            window.hasShadow = NO;
-            CAMetalLayer *layer = (CAMetalLayer *)view.layer;
-            // Each is as large as the screen, so two will do. Closing needs a third, or Blood waits a second for it.
-            layer.maximumDrawableCount = open ? 2 : 3;
-            if (!open) empty(layer);
+// Call before Blood's window shows. It is made for its own background: it has a dark view that would hide the frozen
+// screen, and a shadow that would follow every shape.
+void clot_clear_window(void) {
+    @autoreleasepool {
+        for (NSWindow *window in NSApp.windows) {
+            for (NSView *view in window == g_frozen ? @[] : window.contentView.subviews) {
+                if (![view.layer isKindOfClass:CAMetalLayer.class]) { view.hidden = YES; continue; }
+                window.hasShadow = NO;
+                ((CAMetalLayer *)view.layer).maximumDrawableCount = 2; // Each is as large as the screen. The default is 3.
+            }
         }
     }
 }
@@ -170,7 +147,9 @@ static void capture(void) {
             show_picture(image);
             [CATransaction flush];
             g_ready = true;
-            (void)!write(g_pipe[1], "", 1);
+            // Wakes Blood's loop.
+            [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0
+                                            windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
         });
     }];
     // While macOS captures. The empty window is transparent, so it can't be in the picture, and it doesn't take the
@@ -178,13 +157,10 @@ static void capture(void) {
     if (!NSEqualRects(g_frozen.frame, f)) [g_frozen setFrame:f display:NO];
     [g_frozen orderFrontRegardless];
     list_windows(frame);
-    prepare_drawing(true);
 }
 
 // Returns 1 and fills `out` when a new capture is ready.
 uint32_t clot_take(ClotShot *out) {
-    char sink[16];
-    while (read(g_pipe[0], sink, sizeof sink) > 0) {}
     if (!g_ready) return 0;
     g_ready = false;
     *out = g_shot;
@@ -221,13 +197,14 @@ size_t clot_windows(float *out, size_t n) {
 
 // Drops the capture and lets the hotkey work again.
 void clot_release(void) {
-    [g_frozen orderOut:nil];
-    show_picture(NULL);
-    CGImageRelease(g_image);
-    if (g_leaks) CGImageRelease(g_image);
-    g_image = NULL;
-    g_busy = false;
-    prepare_drawing(false);
+    @autoreleasepool {
+        [g_frozen orderOut:nil];
+        show_picture(NULL);
+        CGImageRelease(g_image);
+        if (g_leaks) CGImageRelease(g_image);
+        g_image = NULL;
+        g_busy = false;
+    }
 }
 
 // Gives the memory of a buffer that nobody reads again back to macOS. Freeing alone keeps large buffers for later.
@@ -237,14 +214,18 @@ void clot_forget(uint8_t *buffer, size_t n) {
 }
 
 uint32_t clot_copy_png(const uint8_t *png, size_t n) {
-    NSPasteboard *board = NSPasteboard.generalPasteboard;
-    [board clearContents];
-    return [board setData:[NSData dataWithBytes:png length:n] forType:NSPasteboardTypePNG];
+    @autoreleasepool {
+        NSPasteboard *board = NSPasteboard.generalPasteboard;
+        [board clearContents];
+        return [board setData:[NSData dataWithBytes:png length:n] forType:NSPasteboardTypePNG];
+    }
 }
 
 void clot_reveal(const uint8_t *path, size_t n) {
-    NSString *file = [[NSString alloc] initWithBytes:path length:n encoding:NSUTF8StringEncoding];
-    if (file) [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[ [NSURL fileURLWithPath:file] ]];
+    @autoreleasepool {
+        NSString *file = [[NSString alloc] initWithBytes:path length:n encoding:NSUTF8StringEncoding];
+        if (file) [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[ [NSURL fileURLWithPath:file] ]];
+    }
 }
 
 // Writes the local time as 20261224-163305 and returns its length.
@@ -295,13 +276,8 @@ static OSStatus on_hotkey(EventHandlerCallRef next, EventRef event, void *contex
     return noErr;
 }
 
-// Call once, on the main thread, before any ui window opens. Returns the descriptor to watch.
-int32_t clot_start(void) {
-    if (pipe(g_pipe) != 0) return -1;
-    for (int i = 0; i < 2; i++) {
-        fcntl(g_pipe[i], F_SETFL, O_NONBLOCK);
-        fcntl(g_pipe[i], F_SETFD, FD_CLOEXEC);
-    }
+// Call once, on the main thread, before any ui window opens.
+void clot_start(void) {
     g_srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
 
     [ClotApplication sharedApplication];
@@ -339,5 +315,4 @@ int32_t clot_start(void) {
                 if (g_leaks) CGImageRelease(image);
             });
         }];
-    return g_pipe[0];
 }

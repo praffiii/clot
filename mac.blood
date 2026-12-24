@@ -9,9 +9,8 @@ pub struct Shot { x: f32 = 0.0, y: f32 = 0.0, w: f32 = 0.0, h: f32 = 0.0, at_x: 
 priv const MAX_WINDOWS: u64 = 256
 
 pub extern service MacSys {
-    /// Puts the item in the menu bar and takes the hotkey. Returns the descriptor that is readable
-    /// once a capture is ready.
-    fn start() -> i32 = "clot_start"
+    /// Puts the item in the menu bar and takes the hotkey.
+    fn start() = "clot_start"
     /// Returns 1 and fills `shot` when a new capture is ready.
     fn take(mut shot: Shot) -> u32 = "clot_take"
     /// Fills `out` with the capture as BGRA8 in sRGB.
@@ -24,6 +23,8 @@ pub extern service MacSys {
     fn release() = "clot_release"
     /// Gives the memory of a large buffer back to macOS. Its contents are gone.
     fn forget(mut buffer: [u8]) = "clot_forget"
+    /// Makes Blood's window see-through, so that the frozen screen below it shows. Call before it is visible.
+    fn clear_window() = "clot_clear_window"
     fn copy_png(png: [u8]) -> u32 = "clot_copy_png"
     fn reveal(path: [u8]) = "clot_reveal"
     fn stamp(mut out: [u8]) -> u64 = "clot_stamp"
