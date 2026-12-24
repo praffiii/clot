@@ -106,12 +106,13 @@ static void show_picture(CGImageRef image) {
     [CATransaction commit];
 }
 
-// Call before Blood's window shows. It is made for its own background: it has a dark view that would hide the frozen
-// screen, and a shadow that would follow every shape.
+// Call after Blood's window gets its level and before it shows. It is made for its own background: it has a dark view
+// that would hide the frozen screen, and a shadow that would follow every shape.
 void clot_clear_window(void) {
     @autoreleasepool {
         for (NSWindow *window in NSApp.windows) {
-            for (NSView *view in window == g_frozen ? @[] : window.contentView.subviews) {
+            if (window.level != LEVEL) continue; // The menu bar icon is a window too.
+            for (NSView *view in window.contentView.subviews) {
                 if (![view.layer isKindOfClass:CAMetalLayer.class]) { view.hidden = YES; continue; }
                 window.hasShadow = NO;
                 ((CAMetalLayer *)view.layer).maximumDrawableCount = 2; // Each is as large as the screen. The default is 3.
