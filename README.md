@@ -1,3 +1,5 @@
+<img src="mac/icon.svg" width="128" alt="clot's logo: a red drop between four white corners">
+
 # clot
 
 A fast screenshot app for macOS that you can draw on, written in [Blood](https://github.com/anomalyco/blood).
