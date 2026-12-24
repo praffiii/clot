@@ -1,0 +1,107 @@
+namespace clot.tests
+
+fn at(x: f32, y: f32) -> ui.canvas.Pt { clot.pt(x, y) }
+
+fn drag(mut s: clot.State, from: ui.canvas.Pt, to: ui.canvas.Pt) {
+    s.update(.Down { at: from })
+    s.update(.Move { at: to })
+    s.update(.Up)
+}
+
+/// A 1000 by 600 screen with one window, frozen with the pointer on that window.
+fn frozen() -> clot.State {
+    let s = clot.State {}
+    s.open(clot.Shot { w: 1000.0, h: 600.0, at_x: 150.0, at_y: 150.0, px_w: 2000, px_h: 1200 }, [ui.Rect.new(100.0, 100.0, 300.0, 200.0)])
+    s
+}
+
+/// The same screen, with the area from (100, 100) to (900, 500) picked.
+fn editing(tool: clot.Tool) -> clot.State {
+    let s = frozen()
+    drag(mut s, at(100.0, 100.0), at(900.0, 500.0))
+    s.update(.Use { tool })
+    s
+}
+
+test "a click takes the window under the pointer, or the whole screen" {
+    let s = frozen()
+    assert s.picked() == ui.Rect.new(100.0, 100.0, 300.0, 200.0)
+    s.update(.Move { at: at(700.0, 500.0) })
+    assert s.picked() == ui.Rect.new(0.0, 0.0, 1000.0, 600.0)
+    drag(mut s, at(150.0, 150.0), at(151.0, 151.0))
+    assert s.stage == .Editing && s.crop == ui.Rect.new(100.0, 100.0, 300.0, 200.0)
+}
+
+test "a drag in any direction takes its area and stays on the screen" {
+    let s = frozen()
+    drag(mut s, at(400.0, 300.0), at(-50.0, 100.0))
+    assert s.crop == ui.Rect.new(0.0, 100.0, 400.0, 200.0)
+}
+
+test "undo and redo step through shapes, moves and crops" {
+    let s = editing(.Arrow)
+    drag(mut s, at(200.0, 200.0), at(300.0, 200.0))
+    s.update(.Use { tool: .Select })
+    drag(mut s, at(250.0, 200.0), at(260.0, 230.0))
+    assert s.shapes[0].mark == .Arrow { from: at(210.0, 230.0), to: at(310.0, 230.0) }
+    drag(mut s, at(900.0, 300.0), at(800.0, 300.0))
+    assert s.crop == ui.Rect.new(100.0, 100.0, 700.0, 400.0)
+    s.update(.Undo)
+    assert s.crop.w == 800.0
+    s.update(.Undo)
+    assert s.shapes[0].mark == .Arrow { from: at(200.0, 200.0), to: at(300.0, 200.0) }
+    s.update(.Undo)
+    assert s.shapes.is_empty()
+    for _i in 0..3 { s.update(.Redo) }
+    assert s.crop.w == 700.0 && s.shapes.len() == 1
+}
+
+test "undo in the middle of a drag ends the drag" {
+    let s = editing(.Pen)
+    s.update(.Down { at: at(200.0, 200.0) })
+    s.update(.Undo)
+    s.update(.Move { at: at(300.0, 300.0) })
+    s.update(.Up)
+    assert s.shapes.is_empty()
+}
+
+test "a click with a drag tool and text without letters leave nothing to undo" {
+    let s = editing(.Frame)
+    drag(mut s, at(200.0, 200.0), at(201.0, 200.0))
+    s.update(.Use { tool: .Text })
+    drag(mut s, at(200.0, 200.0), at(200.0, 200.0))
+    s.update(.Type { text: " " })
+    s.update(.Enter)
+    assert s.shapes.is_empty() && s.past.is_empty() && s.finish == .None
+}
+
+test "enter ends the text first and copies second" {
+    let s = editing(.Text)
+    s.update(.Down { at: at(200.0, 200.0) })
+    s.update(.Up)
+    s.update(.Type { text: "Look here" })
+    s.update(.Enter)
+    assert s.typing == .None && s.finish == .None && s.shapes.len() == 1
+    s.update(.Enter)
+    assert s.finish == .Some(.Copy)
+}
+
+test "a color goes to the selected shape and the next ones" {
+    let s = editing(.Step)
+    drag(mut s, at(200.0, 200.0), at(200.0, 200.0))
+    s.update(.Use { tool: .Select })
+    drag(mut s, at(200.0, 200.0), at(200.0, 200.0))
+    s.update(.Ink { ink: 0x34c759 })
+    s.update(.Use { tool: .Step })
+    drag(mut s, at(300.0, 200.0), at(300.0, 200.0))
+    assert s.shapes[0].ink == 0x34c759 && s.shapes[1].ink == 0x34c759
+}
+
+test "a new capture keeps the tool and drops the drawing" {
+    let s = editing(.Cover)
+    drag(mut s, at(200.0, 200.0), at(300.0, 300.0))
+    s.update(.Escape)
+    assert s.stage == .Closed
+    s.open(clot.Shot { w: 1000.0, h: 600.0, px_w: 2000, px_h: 1200 }, [])
+    assert s.tool == .Cover && s.shapes.is_empty() && s.past.is_empty()
+}

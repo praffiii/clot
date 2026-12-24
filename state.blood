@@ -1,0 +1,262 @@
+/// What every key and click does.
+namespace clot
+
+@derive(Copy, Eq, Show)
+pub enum Tool { Select, Pen, Arrow, Frame, Text, Step, Cover }
+
+/// How the person ends a screenshot.
+@derive(Copy, Eq, Show)
+pub enum Finish {
+    /// The picture goes to the clipboard.
+    Copy
+    /// The picture is saved, and its path goes to the clipboard, for a coding agent.
+    Path
+    /// The picture is saved and shown in Finder.
+    Save
+}
+
+@derive(Copy, Eq)
+pub enum Stage {
+    Closed
+    /// Choosing the area. `from` is where the drag began.
+    Picking { from: Option<ui.canvas.Pt> }
+    Editing
+}
+
+/// What moving the pointer does until it is let go.
+@derive(Copy, Eq)
+pub enum Press {
+    None
+    /// Extends the newest shape.
+    Draw
+    /// Moves the selected shape.
+    Carry { last: ui.canvas.Pt }
+    /// Moves these edges of the crop.
+    Edges { left: bool, top: bool, right: bool, bottom: bool }
+}
+
+@derive(Eq)
+pub enum Msg {
+    Wake
+    Down { at: ui.canvas.Pt }
+    Move { at: ui.canvas.Pt }
+    Up
+    Use { tool: Tool }
+    Ink { ink: u32 }
+    Type { text: str }
+    Undo
+    Redo
+    Delete
+    Enter
+    Escape
+    Done { how: Finish }
+}
+
+/// What undo brings back.
+@derive(Eq)
+pub struct Moment { crop: ui.Rect, shapes: Vec<Shape> }
+
+pub const INKS: [u32; 6] = [0xff3b30, 0xffcc00, 0x34c759, 0x0a84ff, 0xffffff, 0x000000]
+/// How close to an edge of the crop a drag moves it.
+priv const EDGE: f32 = 7.0
+priv const MIN_CROP: f32 = 10.0
+
+pub struct State {
+    wake_fd: i32 = -1
+    /// macOS has something new. The main loop picks it up.
+    woken: bool = false
+    shot: Shot = Shot {}
+    windows: Vec<ui.Rect> = []
+    stage: Stage = .Closed
+    pointer: ui.canvas.Pt = ui.canvas.Pt { x: 0.0, y: 0.0 }
+    press: Press = .None
+    /// Whether this drag is already in `past`.
+    kept: bool = false
+    crop: ui.Rect = ui.Rect.zero()
+    shapes: Vec<Shape> = []
+    selected: Option<u64> = .None
+    typing: Option<u64> = .None
+    tool: Tool = .Arrow
+    ink: u32 = 0xff3b30
+    past: Vec<Moment> = []
+    future: Vec<Moment> = []
+    /// Set once the person is done. The main loop makes the picture.
+    finish: Option<Finish> = .None
+    problem: str = ""
+}
+
+pub fn State.size(s: State) -> ui.Size { ui.Size { w: s.shot.w, h: s.shot.h } }
+
+/// Starts over with a new capture. The tool and color stay as they were.
+pub fn State.open(mut s: State, shot: Shot, move windows: Vec<ui.Rect>) {
+    s = State { wake_fd: s.wake_fd, tool: s.tool, ink: s.ink, shot, windows: move windows, pointer: pt(shot.at_x, shot.at_y), stage: .Picking { from: .None } }
+}
+
+pub fn State.close(mut s: State) { s = State { wake_fd: s.wake_fd, tool: s.tool, ink: s.ink, shot: s.shot } }
+
+/// The window under the pointer, or the whole screen.
+pub fn State.target(s: State) -> ui.Rect {
+    for w in s.windows { if holds(w, s.pointer) { return w } }
+    ui.Rect.new(0.0, 0.0, s.shot.w, s.shot.h)
+}
+
+/// The area a drag has covered so far, or what a click would take.
+pub fn State.picked(s: State) -> ui.Rect {
+    if s.stage is .Picking { from: .Some(from) } && from.dist(s.pointer) >= 4.0 { between(from, s.pointer) } else { s.target() }
+}
+
+priv fn State.now(s: State) -> Moment { Moment { crop: s.crop, shapes: s.shapes.clone() } }
+
+priv fn State.remember(mut s: State) {
+    s.past.push(s.now())
+    s.future.clear()
+}
+
+priv fn State.restore(mut s: State, move m: Moment) {
+    s.crop = m.crop
+    s.shapes = move m.shapes
+    s.selected = .None
+}
+
+/// Takes back the newest shape, which turned out to be nothing.
+priv fn State.forget(mut s: State) {
+    let m = s.past.pop() ?? return
+    s.restore(move m)
+}
+
+priv fn State.stop_typing(mut s: State) {
+    if s.typing is .Some(i) && s.shapes[i].is_nothing() { s.forget() }
+    s.typing = .None
+}
+
+/// The point, kept on the screen.
+priv fn State.inside(s: State, p: ui.canvas.Pt) -> ui.canvas.Pt {
+    pt(std.num.clamp(p.x, 0.0, s.shot.w), std.num.clamp(p.y, 0.0, s.shot.h))
+}
+
+pub fn State.edges(s: State, p: ui.canvas.Pt) -> Press {
+    let c = s.crop
+    if !holds(grown(c, EDGE), p) || holds(grown(c, -EDGE), p) { return .None }
+    .Edges {
+        left: (p.x - c.x).abs() <= EDGE
+        top: (p.y - c.y).abs() <= EDGE
+        right: (p.x - c.x - c.w).abs() <= EDGE
+        bottom: (p.y - c.y - c.h).abs() <= EDGE
+    }
+}
+
+priv fn State.down(mut s: State, at: ui.canvas.Pt) {
+    s.pointer = at
+    s.kept = false
+    match s.stage {
+        .Closed => return
+        .Picking { .. } => { s.stage = .Picking { from: .Some(at) }; return }
+        .Editing => {}
+    }
+    // The first click after typing only ends the text.
+    if s.typing.is_some() { s.stop_typing(); return }
+    s.selected = .None
+    s.press = s.edges(at)
+    if s.press != .None { return }
+    if !holds(s.crop, at) {
+        if s.shapes.is_empty() { s.stage = .Picking { from: .Some(at) } }
+        return
+    }
+    let mark: Mark = match s.tool {
+        .Select => {
+            for i in 0..s.shapes.len() { if s.shapes[i].hit(at) { s.selected = .Some(i) } }
+            if s.selected.is_some() { s.press = .Carry { last: at } }
+            return
+        }
+        .Pen => .Pen { points: [at] }
+        .Arrow => .Arrow { from: at, to: at }
+        .Frame => .Frame { from: at, to: at }
+        .Cover => .Cover { from: at, to: at }
+        .Text => .Text { at: at.translate(0.0, -TEXT_H / 2.0), text: "" }
+        .Step => .Step { at }
+    }
+    s.remember()
+    s.shapes.push(Shape { mark: move mark, ink: s.ink })
+    if s.tool is .Text { s.typing = .Some(s.shapes.len() - 1) } else { s.press = .Draw }
+}
+
+priv fn State.moved(mut s: State, to: ui.canvas.Pt) {
+    let at = s.inside(to)
+    s.pointer = at
+    if (s.press is .Carry { .. } | .Edges { .. }) && !s.kept {
+        s.remember()
+        s.kept = true
+    }
+    match s.press {
+        .None => {}
+        .Draw => { let i = s.shapes.len() - 1; s.shapes[i].extend(at) }
+        .Carry { last } => {
+            if s.selected is .Some(i) { s.shapes[i].shift(at.x - last.x, at.y - last.y) }
+            s.press = .Carry { last: at }
+        }
+        .Edges { left, top, right, bottom } => {
+            let c = s.crop
+            let x0 = if left { std.num.min(at.x, c.x + c.w - MIN_CROP) } else { c.x }
+            let y0 = if top { std.num.min(at.y, c.y + c.h - MIN_CROP) } else { c.y }
+            let x1 = if right { std.num.max(at.x, x0 + MIN_CROP) } else { c.x + c.w }
+            let y1 = if bottom { std.num.max(at.y, y0 + MIN_CROP) } else { c.y + c.h }
+            s.crop = ui.Rect.new(x0, y0, x1 - x0, y1 - y0)
+        }
+    }
+}
+
+priv fn State.up(mut s: State) {
+    if s.stage is .Picking { from: .Some(_) } {
+        s.crop = s.picked()
+        s.stage = .Editing
+    }
+    if s.press is .Draw && s.shapes[s.shapes.len() - 1].is_nothing() { s.forget() }
+    s.press = .None
+}
+
+pub fn State.update(mut s: State, move msg: Msg) {
+    match move msg {
+        .Wake => s.woken = true
+        .Down { at } => s.down(at)
+        .Move { at } => s.moved(at)
+        .Up => s.up()
+        .Use { tool } => {
+            s.stop_typing()
+            s.tool = tool
+            s.selected = .None
+        }
+        .Ink { ink } => {
+            s.ink = ink
+            let i = s.typing ?? (s.selected ?? s.shapes.len())
+            if i < s.shapes.len() && s.shapes[i].ink != ink {
+                if s.typing.is_none() { s.remember() }
+                s.shapes[i].ink = ink
+            }
+        }
+        .Type { text } => if s.typing is .Some(i) { s.shapes[i].type_text(move text) }
+        .Undo => {
+            s.typing = .None
+            s.press = .None
+            let m = s.past.pop() ?? return
+            s.future.push(s.now())
+            s.restore(move m)
+        }
+        .Redo => {
+            s.press = .None
+            let m = s.future.pop() ?? return
+            s.past.push(s.now())
+            s.restore(move m)
+        }
+        .Delete => if s.selected is .Some(i) {
+            s.remember()
+            let _ = s.shapes.remove(i) ?? return
+            s.selected = .None
+        }
+        .Enter => if s.typing.is_some() { s.stop_typing() } else if s.stage is .Editing { s.finish = .Some(.Copy) }
+        .Escape => if s.typing.is_some() { s.stop_typing() } else { s.close() }
+        .Done { how } => {
+            s.stop_typing()
+            if s.stage is .Editing { s.finish = .Some(how) }
+        }
+    }
+}
