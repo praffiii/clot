@@ -66,18 +66,19 @@ The total is wrong, fix it: /Users/you/Pictures/clot/clot-20261224-165042.png
 
 | | clot | BetterShot |
 |---|--:|--:|
-| From the hotkey to a frozen screen | 40 ms | 83 ms |
-| From the hotkey to a dark screen that stays live | – | 38 ms |
+| From the hotkey to a frozen screen | 43 ms | 79 ms |
+| From the hotkey to a dark screen that stays live | – | 31 ms |
 | Size on disk | 2.2 MB | 53 MB |
-| Memory in the menu bar, after use | 52 MB | 30 MB |
+| Memory after opening | 14 MB | 26 MB |
+| Memory after seven cancelled captures | 25 MB | 29 MB |
 
 [BetterShot](https://github.com/KartikLabhshetwar/better-shot) does much more than clot. It keeps the screen live while you pick an area, unless you turn on freezing in its settings. clot always freezes it.
 
-- **What is measured** is the time until the display shows a darker screen, 16 to 18 times for each. One app ran at a time, and they took turns. The first capture after opening an app is left out, since it is slower: clot's took 48 to 124 ms.
+- **What is measured** is the time until the display shows a darker screen, 18 times for each. One app ran at a time, and they took turns. The first capture after opening an app is left out, since it is slower: clot's took 30 to 125 ms.
 - **clot's own part** is less than 1 ms. The rest is macOS, which takes the picture, and the display. A busy Mac makes that slower.
-- **Memory** is 23 MB after opening clot, and about 165 MB while you draw on a 4K screen. The table has clot's most, after copying pictures, against BetterShot's least, after only opening and closing it.
+- **Memory** is clot's most against BetterShot's least, while both wait in the menu bar. After copying pictures, clot settles at up to 35 MB. BetterShot wasn't measured after saving a picture. While you draw on a 4K screen, clot takes 110 to 210 MB.
 
-The numbers are from one Mac: Apple M4, 16 GB, macOS 27.0.1, a 3840 × 2160 screen at 144 Hz, clot 0.2.0, BetterShot 0.5.9, December 2026. `tools/speed.m` measures the time for any app with a hotkey.
+The numbers are from one Mac: Apple M4, 16 GB, macOS 27.0.1, a 3840 × 2160 screen at 144 Hz, clot 0.2.1, BetterShot 0.5.9, December 2026. `tools/speed.m` measures the time for any app with a hotkey.
 
 ## How it works
 
