@@ -1,0 +1,210 @@
+/// What a person draws on a screenshot. Points are from the top left of the frozen screen.
+namespace clot
+
+pub const LINE: f32 = 4.0
+pub const TEXT_PT: f32 = 22.0
+pub const TEXT_H: f32 = 30.0
+pub const STEP_R: f32 = 14.0
+/// How far from a line a click still takes it.
+priv const REACH: f32 = 8.0
+priv const HEAD: f32 = 20.0
+
+pub fn pt(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt { x, y } }
+
+@derive(Eq)
+pub enum Mark {
+    Pen { points: Vec<ui.canvas.Pt> }
+    Arrow { from: ui.canvas.Pt, to: ui.canvas.Pt }
+    Frame { from: ui.canvas.Pt, to: ui.canvas.Pt }
+    /// Hides what is under it. Always opaque, since blurred or pixelated text can be recovered.
+    Cover { from: ui.canvas.Pt, to: ui.canvas.Pt }
+    Text { at: ui.canvas.Pt, text: str }
+    /// A number. It counts the steps below it, so the rest renumber when one is deleted.
+    Step { at: ui.canvas.Pt }
+}
+
+@derive(Eq)
+pub struct Shape { mark: Mark, ink: u32 }
+
+/// The rectangle with these two corners.
+pub fn between(a: ui.canvas.Pt, b: ui.canvas.Pt) -> ui.Rect {
+    let x = std.num.min(a.x, b.x)
+    let y = std.num.min(a.y, b.y)
+    ui.Rect.new(x, y, std.num.max(a.x, b.x) - x, std.num.max(a.y, b.y) - y)
+}
+
+pub fn holds(r: ui.Rect, p: ui.canvas.Pt) -> bool { p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h }
+
+pub fn grown(r: ui.Rect, by: f32) -> ui.Rect { ui.Rect.new(r.x - by, r.y - by, r.w + by * 2.0, r.h + by * 2.0) }
+
+/// How far `p` is from the line between `a` and `b`.
+priv fn away(p: ui.canvas.Pt, a: ui.canvas.Pt, b: ui.canvas.Pt) -> f32 {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let square = dx * dx + dy * dy
+    let t = if square > 0.0 { std.num.clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / square, 0.0, 1.0) } else { 0.0 }
+    p.dist(pt(a.x + dx * t, a.y + dy * t))
+}
+
+/// Text is measured while it is drawn, so a click uses the width of an average letter.
+priv fn text_box(at: ui.canvas.Pt, text: str) -> ui.Rect {
+    let letters: u64 = 0
+    for _c in text.chars() { letters += 1 }
+    ui.Rect.new(at.x, at.y, std.num.max(letters.to_f32() * TEXT_PT * 0.56, 24.0), TEXT_H)
+}
+
+pub fn Shape.bounds(s: Shape) -> ui.Rect {
+    match s.mark {
+        .Pen { points } => {
+            let low = points[0]
+            let high = points[0]
+            for p in points {
+                low = pt(std.num.min(low.x, p.x), std.num.min(low.y, p.y))
+                high = pt(std.num.max(high.x, p.x), std.num.max(high.y, p.y))
+            }
+            between(low, high)
+        }
+        .Arrow { from, to } | .Frame { from, to } | .Cover { from, to } => between(from, to)
+        .Text { at, text } => text_box(at, text)
+        .Step { at } => ui.Rect.new(at.x - STEP_R, at.y - STEP_R, STEP_R * 2.0, STEP_R * 2.0)
+    }
+}
+
+pub fn Shape.hit(s: Shape, p: ui.canvas.Pt) -> bool {
+    let bounds = s.bounds()
+    if !holds(grown(bounds, REACH), p) { return false }
+    match s.mark {
+        .Pen { points } => {
+            if points.len() == 1 { return true }
+            for i in 1..points.len() { if away(p, points[i - 1], points[i]) <= REACH { return true } }
+            false
+        }
+        .Arrow { from, to } => away(p, from, to) <= REACH
+        .Frame { .. } => !holds(grown(bounds, -REACH), p)
+        .Cover { .. } | .Text { .. } | .Step { .. } => true
+    }
+}
+
+pub fn Shape.shift(mut s: Shape, dx: f32, dy: f32) {
+    s.mark = match move s.mark {
+        .Pen { points } => .Pen { points: [p.translate(dx, dy) for p in points] }
+        .Arrow { from, to } => .Arrow { from: from.translate(dx, dy), to: to.translate(dx, dy) }
+        .Frame { from, to } => .Frame { from: from.translate(dx, dy), to: to.translate(dx, dy) }
+        .Cover { from, to } => .Cover { from: from.translate(dx, dy), to: to.translate(dx, dy) }
+        .Text { at, text } => .Text { at: at.translate(dx, dy), text: move text }
+        .Step { at } => .Step { at: at.translate(dx, dy) }
+    }
+}
+
+/// Follows the pointer while the shape is being drawn.
+pub fn Shape.extend(mut s: Shape, p: ui.canvas.Pt) {
+    s.mark = match move s.mark {
+        .Pen { points } => {
+            // Closer points only add the hand's shaking.
+            if points[points.len() - 1].dist(p) >= 2.0 { points.push(p) }
+            .Pen { points: move points }
+        }
+        .Arrow { from, .. } => .Arrow { from, to: p }
+        .Frame { from, .. } => .Frame { from, to: p }
+        .Cover { from, .. } => .Cover { from, to: p }
+        .Text { at, text } => .Text { at, text: move text }
+        .Step { at } => .Step { at }
+    }
+}
+
+pub fn Shape.type_text(mut s: Shape, move typed: str) {
+    if s.mark is .Text { at, .. } { s.mark = .Text { at, text: move typed } }
+}
+
+/// A click with a tool that needs a drag, or text without letters.
+pub fn Shape.is_nothing(s: Shape) -> bool {
+    match s.mark {
+        .Pen { .. } | .Step { .. } => false
+        .Arrow { from, to } | .Frame { from, to } | .Cover { from, to } => from.dist(to) < 4.0
+        .Text { text, .. } => text.trim().is_empty()
+    }
+}
+
+pub fn text_font() -> ui.Font { ui.Font.sized(TEXT_PT, ui.FACE_BOLD) }
+
+/// A box at `r` in the parent, which has to be a stack.
+@inline
+pub fn place<M>(mut v: ui.View<M>, key: str, r: ui.Rect, body: |mut ui.View<M>| -> ()) {
+    v.col(key, ui.Box { h: .Fill, pad: ui.Insets { left: r.x, top: r.y } }) { mut v =>
+        v.col("box", ui.Box { w: .Fixed { pt: r.w }, h: .Fixed { pt: r.h } }) { mut v => body(mut v) }
+    }
+}
+
+/// The strokes one canvas holds. A longer pen line takes several canvases.
+priv const CHUNK: u64 = 250
+
+/// Draws the shapes for both the screen and the saved picture. `typing` is left to a text field.
+pub fn draw_shapes<M>(mut v: ui.View<M>, shapes: Vec<Shape>, size: ui.Size, typing: Option<u64> = .None) {
+    let step: u64 = 0
+    for i in 0..shapes.len() {
+        let ink = ui.Color.from_rgb(shapes[i].ink, 1.0)
+        let line = ui.canvas.StrokeStyle { width: LINE, ink, caps: ui.CAP_ROUND }
+        v.stack_ix(i, ui.Box { h: .Fill }) { mut v =>
+            match shapes[i].mark {
+                .Pen { points } => {
+                    let last = points.len() - 1
+                    for part in 0..last / CHUNK + 1 {
+                        v.canvas_static("pen$part", size) { mut c =>
+                            if last == 0 { c.line(points[0], points[0].translate(0.1, 0.0), line) }
+                            for k in part * CHUNK..std.num.min((part + 1) * CHUNK, last) {
+                                // From middle to middle, bent towards the point between them.
+                                let a = if k == 0 { points[0] } else { points[k - 1].mid(points[k]) }
+                                c.quad_bezier(a, points[k], points[k].mid(points[k + 1]), line)
+                                if k + 1 == last { c.line(points[k].mid(points[last]), points[last], line) }
+                            }
+                        }
+                    }
+                }
+                .Arrow { from, to } => v.canvas_static("arrow", size) { mut c =>
+                    let length = from.dist(to)
+                    if length > 0.0 {
+                        let head = std.num.min(HEAD, length)
+                        let ux = (to.x - from.x) / length
+                        let uy = (to.y - from.y) / length
+                        let neck = to.translate(-ux * head, -uy * head)
+                        if length > head { c.line(from, neck.translate(ux * 2.0, uy * 2.0), line) }
+                        let half = head * 0.45
+                        c.tri_solid(to, neck.translate(-uy * half, ux * half), neck.translate(uy * half, -ux * half), ink, 0)
+                    }
+                }
+                .Frame { from, to } => v.canvas_static("frame", size) { mut c =>
+                    c.line(from, pt(to.x, from.y), line)
+                    c.line(pt(to.x, from.y), to, line)
+                    c.line(to, pt(from.x, to.y), line)
+                    c.line(pt(from.x, to.y), from, line)
+                }
+                .Cover { .. } => place(mut v, "cover", shapes[i].bounds()) { mut v =>
+                    let fill = v.style(ui.Style { bg: .Some(ink) })
+                    v.rect("fill", ui.Box { w: .Fill, h: .Fill, style: fill })
+                }
+                .Text { at, text } => if typing != .Some(i) {
+                    // Centered in the same box as the field it was typed in.
+                    place(mut v, "text", ui.Rect.new(at.x, at.y, size.w, TEXT_H)) { mut v =>
+                        let st = v.style(ui.Style { font: text_font(), color: .Some(ink) })
+                        v.text_box("letters", text, .Fill, .Fill, st)
+                    }
+                }
+                .Step { at } => {
+                    step += 1
+                    v.canvas_static("dot", size) { mut c =>
+                        c.line(at, at.translate(0.1, 0.0), ui.canvas.StrokeStyle { width: STEP_R * 2.0, ..line })
+                    }
+                    place(mut v, "number", shapes[i].bounds()) { mut v =>
+                        let light = shapes[i].ink == 0xffffff || shapes[i].ink == 0xffcc00
+                        let st = v.style(ui.Style {
+                            font: ui.Font.aligned(15.0, ui.FACE_BOLD, .Center)
+                            color: .Some(ui.Color.from_rgb(if light { 0x000000 } else { 0xffffff }, 1.0))
+                            text_trim: .Cap
+                        })
+                        v.text_box("n", "$step", .Fill, .Fill, st)
+                    }
+                }
+            }
+        }
+    }
+}
