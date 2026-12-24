@@ -26,6 +26,7 @@ static CGColorSpaceRef g_srgb;
 static bool g_busy; // From the hotkey until clot_release(), so that clot never captures itself.
 static bool g_ready;
 static CGImageRef g_image;
+static bool g_leaks; // macOS doesn't release the captures it hands over. Seen on macOS 27.0.1.
 static ClotShot g_shot;
 static float g_windows[MAX_WINDOWS * 4];
 static size_t g_window_count;
@@ -222,6 +223,7 @@ void clot_release(void) {
     [g_frozen orderOut:nil];
     show_picture(NULL);
     CGImageRelease(g_image);
+    if (g_leaks) CGImageRelease(g_image);
     g_image = NULL;
     g_busy = false;
     prepare_drawing(false);
@@ -320,7 +322,15 @@ int32_t clot_start(void) {
     // The first capture of a process takes 40 ms longer, so it is one nobody waits for.
     if (CGPreflightScreenCaptureAccess())
         [SCScreenshotManager captureImageInRect:CGRectMake(0, 0, 8, 8) completionHandler:^(CGImageRef image, NSError *error) {
-            (void)image, (void)error;
+            (void)error;
+            CGImageRetain(image);
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                if (!image) return;
+                // By now this reference should be the only one.
+                g_leaks = CFGetRetainCount(image) > 1;
+                CGImageRelease(image);
+                if (g_leaks) CGImageRelease(image);
+            });
         }];
     return g_pipe[0];
 }
