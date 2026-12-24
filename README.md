@@ -73,7 +73,7 @@ The total is wrong, fix it: /Users/you/Pictures/clot/clot-20261224-165042.png
 
 [BetterShot](https://github.com/KartikLabhshetwar/better-shot) does much more than clot. It keeps the screen live while you pick an area, unless you turn on freezing in its settings. clot always freezes it.
 
-- **What is measured** is the time until the display shows a darker screen, 16 to 18 times for each. One app ran at a time, and they took turns. The first capture after opening an app is left out: clot's took 48 to 70 ms.
+- **What is measured** is the time until the display shows a darker screen, 16 to 18 times for each. One app ran at a time, and they took turns. The first capture after opening an app is left out, since it is slower: clot's took 48 to 124 ms.
 - **clot's own part** is less than 1 ms. The rest is macOS, which takes the picture, and the display. A busy Mac makes that slower.
 - **Memory** is 23 MB after opening clot, and about 165 MB while you draw on a 4K screen. The table has clot's most, after copying pictures, against BetterShot's least, after only opening and closing it.
 
