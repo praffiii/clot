@@ -1,0 +1,104 @@
+/// The window over the frozen screen and the loop that keeps it, macOS and the state in step.
+namespace clot
+
+priv const SCREEN: ui.app.Main = ui.app.MAIN
+
+priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
+    let open = !(s.stage is .Closed)
+    let known = s.shot.w > 0.0
+    sh.window_with(SCREEN, "clot", ui.app.WindowSpec {
+        kind: .FloatingPanel {
+            size: if known { ui.app.Size { w: s.shot.w, h: s.shot.h } } else { ui.app.Size { w: 64.0, h: 64.0 } }
+            origin: if known { .Some(ui.app.Point { x: s.shot.x, y: s.shot.y }) } else { .None }
+            close: .Ask
+            visible: open
+        }
+    })
+    sh.on_close(.Escape)
+    sh.fd(s.wake_fd, .Wake)
+}
+
+/// Shows a new capture in the window, which is still hidden.
+priv fn show(mut s: State, mut window: ui.Window) needs { MacSys, ui.WindowHost } {
+    let shot = Shot {}
+    if MacSys.take(mut shot) == 0 { return }
+    let (w, h) = (shot.px_w.to_u64(), shot.px_h.to_u64())
+    let pixels = Vec.filled<u8>(w * h * 4, 0)
+    let ok = MacSys.pixels(mut pixels) == 1
+        && ui.ExternalSlot.new(1) is .Some(slot) && window.upload_external(slot, pixels, w, h, .Bgra8)
+    if ok { s.open(shot, window_rects()) } else { MacSys.release() }
+}
+
+/// Saves the picture in Pictures/clot and returns its path.
+priv fn save(png: Vec<u8>) -> str needs { MacSys, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let folder = "${std.sys.Env.var("HOME") ?? ""}/Pictures/clot"
+    std.sys.Fs.make_dir_all(folder)?
+    let raw = Vec.filled<u8>(32, 0)
+    let n = MacSys.stamp(mut raw)
+    let stamp = std.text.from_utf8_slice(raw[0..n]) ?? "screenshot"
+    let path = "$folder/clot-$stamp.png"
+    // Two in the same second.
+    let next: u64 = 2
+    while std.sys.Fs.exists(path)? {
+        path = "$folder/clot-$stamp-$next.png"
+        next += 1
+    }
+    std.sys.Fs.write(path, png)?
+    path
+}
+
+/// Hands the picture over. Returns what went wrong, or empty.
+priv fn hand_over(s: State, how: Finish, mut window: ui.Window) -> str needs { MacSys, ui.WindowHost, std.sys.Fs, std.sys.Env } {
+    let made = png(s, mut window)
+    if made.is_empty() { return "Couldn't make the picture" }
+    if how is .Copy { return if MacSys.copy_png(made) == 1 { "" } else { "Couldn't copy it" } }
+    let path = try { save(made)? } catch { std.sys.IoError { .. } => return "Couldn't save in Pictures" }
+    if how is .Save { MacSys.reveal(std.bytes.of_str(path)); return "" }
+    if window.clipboard_write(path) { "" } else { "Couldn't copy the path" }
+}
+
+priv fn run(mut s: State) needs { MacSys, ui.WindowHost, std.sys.Fs, std.sys.Env } {
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    r.set_quit_policy(.Explicit)
+    let raised = false
+    let was_open = false
+    while r.next(
+        mut s, shell,
+        |_id: ui.app.Main, s: State, mut v: ui.View<Msg>| { draw(s, mut v) },
+        |mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>| {
+            let typed = s.typing
+            s.update(msg)
+            if s.typing.is_some() && s.typing != typed { cmds.focus(typing_id()) }
+        },
+    ) {
+        // Over the menu bar and the Dock, which are part of the picture.
+        if !raised { let _ = r.with_window(SCREEN) { mut window => raised = window.set_window_level(.ScreenSaver) } }
+        if s.woken {
+            s.woken = false
+            let _ = r.with_window(SCREEN) { mut window => show(mut s, mut window) }
+            r.invalidate(SCREEN)
+        }
+        if s.finish is .Some(how) {
+            s.finish = .None
+            let _ = r.with_window(SCREEN) { mut window => s.problem = hand_over(s, how, mut window) }
+            if s.problem.is_empty() { s.close() }
+            r.invalidate(SCREEN)
+        }
+        let open = !(s.stage is .Closed)
+        if was_open && !open {
+            if ui.ExternalSlot.new(1) is .Some(slot) { let _ = r.with_window(SCREEN) { mut window => window.clear_external(slot) } }
+            MacSys.release()
+        }
+        was_open = open
+    }
+}
+
+pub fn main() -> u8 {
+    provide { MacSys, ui.WindowHost, std.sys.SystemFs, std.sys.SystemEnv } {
+        let wake_fd = MacSys.start()
+        if wake_fd < 0 { return 1 }
+        run(mut State { wake_fd })
+        0
+    }
+}
