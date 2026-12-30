@@ -260,11 +260,12 @@ size_t clot_stamp(uint8_t *out, size_t n) {
     input = [[NSTextInputContext alloc] initWithClient:text];
     [input activate];
     [input deactivate];
-    // The ui package answers macOS's quit request as if it were ⌘Q, which would stop a logout. It sets its handler right
-    // after this notification, so clot's waits for that.
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [NSAppleEventManager.sharedAppleEventManager setEventHandler:self andSelector:@selector(quit) forEventClass:kCoreEventClass andEventID:kAEQuitApplication];
-    });
+    // The ui package sets its own handler right after this notification, so clot's waits for that.
+    dispatch_async(dispatch_get_main_queue(), ^{ [self takeQuit]; });
+}
+// The ui package answers macOS's quit request as if it were ⌘Q, which would stop a logout.
+- (void)takeQuit {
+    [NSAppleEventManager.sharedAppleEventManager setEventHandler:self andSelector:@selector(quit) forEventClass:kCoreEventClass andEventID:kAEQuitApplication];
 }
 - (void)quit { exit(0); }
 // The menu is still fading out, and would be in the picture.
@@ -304,7 +305,9 @@ void clot_start(void) {
     if (RegisterEventHotKey(kVK_ANSI_2, cmdKey | shiftKey, (EventHotKeyID){ 'clot', 1 }, GetApplicationEventTarget(), 0, &ref) != noErr)
         NSLog(@"clot: another app has taken the hotkey");
 
-    // Not earlier: AppKit sets its own handler while the app launches.
+    // The app only finishes launching at the first capture, when Blood opens its first window. AppKit and the ui package
+    // then set their own quit handlers, so clot sets its handler now and again after that.
+    [target takeQuit];
     [NSNotificationCenter.defaultCenter addObserver:target selector:@selector(launched:) name:NSApplicationDidFinishLaunchingNotification object:nil];
     // The first capture of a process takes 40 ms longer, so it is one nobody waits for.
     if (CGPreflightScreenCaptureAccess())

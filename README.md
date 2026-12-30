@@ -37,7 +37,7 @@ Press **⌘⇧2**. Then drag an area, or click a window.
 | `H` | Hide | covers a password or a face |
 | `V` | Select | moves a shape, `⌫` deletes it |
 
-`⌘Z` undoes and `⇧⌘Z` redoes. A color applies to the selected shape and to the next ones. Drag the edges of the area to crop it.
+`⌘Z` undoes and `⇧⌘Z` redoes. A color applies to the selected shape and to the next ones. Drag the handles of the area, or just outside its edge, to crop it. With Select, the whole edge works.
 
 ### Finish
 
