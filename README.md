@@ -95,7 +95,7 @@ flowchart TD
 
 ## Build it yourself
 
-Needs Xcode Command Line Tools and Blood 0.0.21.
+Needs Xcode Command Line Tools and Blood 0.0.27.
 
 ```sh
 tools/certificate.sh  # once, optional
