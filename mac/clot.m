@@ -260,8 +260,11 @@ size_t clot_stamp(uint8_t *out, size_t n) {
     input = [[NSTextInputContext alloc] initWithClient:text];
     [input activate];
     [input deactivate];
-    // The ui package answers macOS's quit request by closing the window, which would stop a logout.
-    [NSAppleEventManager.sharedAppleEventManager setEventHandler:self andSelector:@selector(quit) forEventClass:kCoreEventClass andEventID:kAEQuitApplication];
+    // The ui package answers macOS's quit request as if it were ⌘Q, which would stop a logout. It sets its handler right
+    // after this notification, so clot's waits for that.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSAppleEventManager.sharedAppleEventManager setEventHandler:self andSelector:@selector(quit) forEventClass:kCoreEventClass andEventID:kAEQuitApplication];
+    });
 }
 - (void)quit { exit(0); }
 // The menu is still fading out, and would be in the picture.

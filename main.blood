@@ -8,7 +8,7 @@ priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
     if !(s.stage is .Closed) {
         sh.window_with(SCREEN, "clot", ui.app.WindowSpec {
             kind: .FloatingPanel {
-                size: ui.app.Size { w: s.shot.w, h: s.shot.h }
+                size: ui.Size { w: s.shot.w, h: s.shot.h }
                 origin: .Some(ui.app.Point { x: s.shot.x, y: s.shot.y })
                 close: .Ask
                 visible: s.ready
@@ -16,6 +16,8 @@ priv fn shell(s: State, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
         })
     }
     sh.on_close(.Escape)
+    // ⌘Q only ends the capture. macOS's own quit request ends clot, in mac/clot.m.
+    sh.on_quit(.Escape)
 }
 
 /// The PNG. Only now is the capture converted and copied, so that it doesn't slow down the hotkey.
