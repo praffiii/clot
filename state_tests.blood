@@ -105,3 +105,31 @@ test "a new capture keeps the tool and drops the drawing" {
     s.open(clot.Shot { w: 1000.0, h: 600.0, px_w: 2000, px_h: 1200 }, [])
     assert s.tool == .Cover && s.shapes.is_empty() && s.past.is_empty()
 }
+
+test "a click that draws nothing keeps redo" {
+    let s = editing(.Arrow)
+    drag(mut s, at(200.0, 200.0), at(300.0, 200.0))
+    s.update(.Undo)
+    drag(mut s, at(200.0, 200.0), at(200.0, 200.0))
+    s.update(.Redo)
+    assert s.shapes.len() == 1
+}
+
+test "a drag just inside the area draws, and one on a handle or outside crops" {
+    let s = editing(.Arrow)
+    drag(mut s, at(105.0, 200.0), at(300.0, 200.0))
+    assert s.shapes.len() == 1 && s.crop.x == 100.0
+    drag(mut s, at(105.0, 300.0), at(150.0, 300.0))
+    assert s.shapes.len() == 1 && s.crop.x == 150.0
+    drag(mut s, at(145.0, 200.0), at(120.0, 200.0))
+    assert s.shapes.len() == 1 && s.crop.x == 120.0
+    s.update(.Use { tool: .Select })
+    drag(mut s, at(125.0, 200.0), at(140.0, 200.0))
+    assert s.crop.x == 140.0
+}
+
+test "a thin drag gets an area that can be used, on the screen" {
+    let s = frozen()
+    drag(mut s, at(500.0, 599.0), at(600.0, 599.0))
+    assert s.crop == ui.Rect.new(500.0, 590.0, 100.0, 10.0)
+}

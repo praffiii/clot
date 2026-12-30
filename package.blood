@@ -1,7 +1,7 @@
 /// `clot`: screenshots you can draw on, from the macOS menu bar.
 Package {
     name: "clot"
-    version: "0.2.2"
+    version: "0.2.3"
     entry: "clot.main"
     toolchain: "0.0.27"
     deps: [

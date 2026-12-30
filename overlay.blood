@@ -66,11 +66,7 @@ priv fn border(s: State, mut v: ui.View<Msg>, r: ui.Rect, editing: bool) {
         outline(mut c, r, white)
         if around is .Some(a) { outline(mut c, a, ui.canvas.StrokeStyle { dash_period: 8.0, dash_duty: 0.5, ..white }) }
         if editing {
-            for i in 0..9u64 {
-                if i == 4 { continue }
-                let at = pt(r.x + r.w * (i % 3).to_f32() / 2.0, r.y + r.h * (i / 3).to_f32() / 2.0)
-                c.line(at, at.translate(0.1, 0.0), grip)
-            }
+            for at in s.grips() { c.line(at, at.translate(0.1, 0.0), grip) }
         }
     }
 }

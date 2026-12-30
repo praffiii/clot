@@ -78,6 +78,8 @@ pub struct State {
     ink: u32 = 0xff3b30
     past: Vec<Moment> = []
     future: Vec<Moment> = []
+    /// What `future` held before the newest change.
+    spare: Vec<Moment> = []
     /// Set once the person is done. The main loop makes the picture.
     finish: Option<Finish> = .None
     problem: str = ""
@@ -101,7 +103,12 @@ pub fn State.target(s: State) -> ui.Rect {
 
 /// The area a drag has covered so far, or what a click would take.
 pub fn State.picked(s: State) -> ui.Rect {
-    if s.stage is .Picking { from: .Some(from) } && from.dist(s.pointer) >= 4.0 { between(from, s.pointer) } else { s.target() }
+    if s.stage is .Picking { from: .Some(from) } && from.dist(s.pointer) >= 4.0 {
+        let r = between(from, s.pointer)
+        let w = std.num.max(r.w, MIN_CROP)
+        let h = std.num.max(r.h, MIN_CROP)
+        ui.Rect.new(std.num.min(r.x, s.shot.w - w), std.num.min(r.y, s.shot.h - h), w, h)
+    } else { s.target() }
 }
 
 /// The area that stays light.
@@ -111,7 +118,8 @@ priv fn State.now(s: State) -> Moment { Moment { crop: s.crop, shapes: s.shapes.
 
 priv fn State.remember(mut s: State) {
     s.past.push(s.now())
-    s.future.clear()
+    s.spare = move s.future
+    s.future = []
 }
 
 priv fn State.restore(mut s: State, move m: Moment) {
@@ -123,6 +131,8 @@ priv fn State.restore(mut s: State, move m: Moment) {
 /// Takes back the newest shape, which turned out to be nothing.
 priv fn State.forget(mut s: State) {
     let m = s.past.pop() ?? return
+    s.future = move s.spare
+    s.spare = []
     s.restore(move m)
 }
 
@@ -134,6 +144,20 @@ priv fn State.stop_typing(mut s: State) {
 /// The point, kept on the screen.
 priv fn State.inside(s: State, p: ui.canvas.Pt) -> ui.canvas.Pt {
     pt(std.num.clamp(p.x, 0.0, s.shot.w), std.num.clamp(p.y, 0.0, s.shot.h))
+}
+
+/// The handles of the crop: its corners and the middles of its sides.
+pub fn State.grips(s: State) -> [ui.canvas.Pt; 8] {
+    let c = s.crop
+    let (x, y, right, bottom) = (c.x + c.w / 2.0, c.y + c.h / 2.0, c.x + c.w, c.y + c.h)
+    [pt(c.x, c.y), pt(x, c.y), pt(right, c.y), pt(c.x, y), pt(right, y), pt(c.x, bottom), pt(x, bottom), pt(right, bottom)]
+}
+
+/// Whether a drag from here moves the edges of the crop. Inside it, a drawing tool only does that on a handle.
+priv fn State.crops(s: State, p: ui.canvas.Pt) -> bool {
+    if s.tool is .Select || !holds(s.crop, p) { return true }
+    for g in s.grips() { if g.dist(p) <= EDGE { return true } }
+    false
 }
 
 pub fn State.edges(s: State, p: ui.canvas.Pt) -> Press {
@@ -158,7 +182,7 @@ priv fn State.down(mut s: State, at: ui.canvas.Pt) {
     // The first click after typing only ends the text.
     if s.typing.is_some() { s.stop_typing(); return }
     s.selected = .None
-    s.press = s.edges(at)
+    s.press = if s.crops(at) { s.edges(at) } else { .None }
     if s.press != .None { return }
     if !holds(s.crop, at) {
         if s.shapes.is_empty() { s.stage = .Picking { from: .Some(at) } }
